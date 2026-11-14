@@ -258,10 +258,7 @@ select.form-control{appearance:none;-webkit-appearance:none;
 .photo-preview img{width:88px;height:88px;object-fit:cover;border-radius:10px;border:1px solid var(--border);background:#fff;}
 .photo-preview-actions{display:flex;flex-direction:column;gap:7px;align-items:flex-start;}
 .photo-text-btn{border:none;background:none;color:var(--primary);font-size:13px;padding:3px 0;cursor:pointer;}
-.photo-text-btn.primary{color:var(--primary-dark);font-weight:600;}
 .photo-text-btn.danger{color:var(--danger);}
-.photo-tip{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:9px 11px;font-size:12.5px;color:#92400e;line-height:1.55;margin-bottom:10px;}
-.photo-tip strong{color:#78350f;}
 .ocr-status{font-size:12px;color:var(--text-secondary);line-height:1.5;margin-top:7px;}
 .ocr-candidates{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
 .ocr-candidate-label{width:100%;font-size:12px;color:var(--text-secondary);}
@@ -967,17 +964,14 @@ function openItemModal(id) {
       <form id="item-form" onsubmit="saveItem(event)">
         <div class="form-group">
           <label class="form-label">物品照片</label>
-          <div class="photo-tip">
-            <strong>📸 拍摄要点：</strong>对准包装正面的<strong>名称文字</strong>，让文字尽量大、清晰、不倾斜、无反光，识别效果最好
-          </div>
           <div class="photo-actions">
-            <button type="button" class="photo-btn" onclick="document.getElementById('photo-camera-input').click()">拍照</button>
+            <button type="button" class="photo-btn" onclick="document.getElementById('photo-camera-input').click()">拍照并识别</button>
             <button type="button" class="photo-btn" onclick="document.getElementById('photo-gallery-input').click()">从相册选择</button>
           </div>
           <input id="photo-camera-input" type="file" accept="image/*" capture="environment" hidden onchange="handleItemPhoto(this)">
           <input id="photo-gallery-input" type="file" accept="image/*" hidden onchange="handleItemPhoto(this)">
           <div id="item-photo-preview">${renderItemPhotoPreview(pendingItemPhoto)}</div>
-          <div id="ocr-status" class="ocr-status">先拍照，确认照片里的名称文字清晰后，再点「开始识别名称」；照片仅在手机本地处理和保存</div>
+          <div id="ocr-status" class="ocr-status">对准包装正面的中文名称，让文字尽量占满画面；照片仅在手机本地处理和保存</div>
           <div id="ocr-candidates" class="ocr-candidates"></div>
           <div id="ocr-raw-wrap"></div>
         </div>
@@ -1045,12 +1039,10 @@ function openItemModal(id) {
 /* ==================== 物品照片与文字识别 ==================== */
 function renderItemPhotoPreview(photo) {
   if (!photo) return '';
-  const hasRecognized = lastOcrTexts.length > 0;
   return `<div class="photo-preview">
     <img src="${escapeHtml(photo)}" alt="物品照片预览">
     <div class="photo-preview-actions">
-      <button type="button" class="photo-text-btn primary" onclick="retryItemOcr()">${hasRecognized ? '重新识别名称' : '开始识别名称'}</button>
-      <button type="button" class="photo-text-btn" onclick="document.getElementById('photo-camera-input').click()">重新拍照</button>
+      <button type="button" class="photo-text-btn" onclick="retryItemOcr()">重新识别名称</button>
       <button type="button" class="photo-text-btn danger" onclick="removeItemPhoto()">移除照片</button>
     </div>
   </div>`;
@@ -1179,7 +1171,7 @@ async function handleItemPhoto(input) {
     if (runId !== ocrRunId) return;
     pendingItemPhoto = photo;
     updateItemPhotoPreview();
-    setOcrStatus('照片已就绪，请确认名称文字清晰后，点「开始识别名称」');
+    await recognizeItemPhoto(photo, runId);
   } catch (error) {
     console.error('Photo error:', error);
     if (runId === ocrRunId) setOcrStatus('照片处理失败，请重新拍摄或选择其他照片');
