@@ -258,6 +258,10 @@ select.form-control{appearance:none;-webkit-appearance:none;
 .photo-text-btn{border:none;background:none;color:var(--primary);font-size:13px;padding:3px 0;cursor:pointer;}
 .photo-text-btn.danger{color:var(--danger);}
 .ocr-status{font-size:12px;color:var(--text-secondary);line-height:1.5;margin-top:7px;}
+.ocr-candidates{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.ocr-candidate-label{width:100%;font-size:12px;color:var(--text-secondary);}
+.ocr-candidate{border:1px solid var(--primary-light);background:#eef2ff;color:var(--primary-dark);border-radius:16px;padding:5px 10px;font-size:12px;cursor:pointer;}
+.ocr-candidate.selected{background:var(--primary);color:#fff;border-color:var(--primary);}
 .item-photo-thumb{width:50px;height:50px;object-fit:cover;border-radius:9px;flex-shrink:0;border:1px solid var(--border);}
 
 /* Buttons */
@@ -1187,6 +1191,10 @@ select.form-control { appearance: none; background-image: url("data:image/svg+xm
 .photo-text-btn { border: none; background: none; color: var(--primary); font-size: 13px; padding: 3px 0px; cursor: pointer; }
 .photo-text-btn.danger { color: var(--danger); }
 .ocr-status { font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin-top: 7px; }
+.ocr-candidates { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ocr-candidate-label { width: 100%; font-size: 12px; color: var(--text-secondary); }
+.ocr-candidate { border: 1px solid var(--primary-light); background: rgb(238, 242, 255); color: var(--primary-dark); border-radius: 16px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.ocr-candidate.selected { background: var(--primary); color: rgb(255, 255, 255); border-color: var(--primary); }
 .item-photo-thumb { width: 50px; height: 50px; object-fit: cover; border-radius: 9px; flex-shrink: 0; border: 1px solid var(--border); }
 .btn { border: none; border-radius: 10px; padding: 12px 20px; font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity 0.2s; width: 100%; }
 .btn:active { opacity: 0.8; }
@@ -1416,6 +1424,8 @@ let filterCatId = 'all';
 let collapsedCats = {};
 let reminderInterval = null;
 let pendingItemPhoto = '';
+let pendingNameCandidates = [];
+let selectedNameCandidate = 0;
 let ocrRunId = 0;
 let ocrLibraryPromise = null;
 
@@ -1932,6 +1942,8 @@ function openItemModal(id) {
   editingItemId = id || null;
   const item = id ? state.items.find(i => i.id === id) : null;
   pendingItemPhoto = item && item.photo ? item.photo : '';
+  pendingNameCandidates = [];
+  selectedNameCandidate = 0;
   ocrRunId++;
 
   const catOptions = state.categories.map(c =>
@@ -1959,6 +1971,7 @@ function openItemModal(id) {
           <input id="photo-gallery-input" type="file" accept="image/*" hidden onchange="handleItemPhoto(this)">
           <div id="item-photo-preview">${renderItemPhotoPreview(pendingItemPhoto)}</div>
           <div id="ocr-status" class="ocr-status">照片仅在手机本地处理和保存，识别后的名称可手动修改</div>
+          <div id="ocr-candidates" class="ocr-candidates"></div>
         </div>
         <div class="form-group">
           <label class="form-label">物品名称 <span class="req">*</span></label>
@@ -2038,6 +2051,33 @@ function setOcrStatus(message) {
   if (status) status.textContent = message;
 }
 
+function clearOcrCandidates() {
+  pendingNameCandidates = [];
+  selectedNameCandidate = 0;
+  renderOcrCandidates();
+}
+
+function renderOcrCandidates() {
+  const container = document.getElementById('ocr-candidates');
+  if (!container) return;
+  if (pendingNameCandidates.length < 2) {
+    container.innerHTML = '';
+    return;
+  }
+  container.innerHTML = '<span class="ocr-candidate-label">如不准确，可点击其他候选：</span>' + pendingNameCandidates.map((name, index) =>
+    `<button type="button" class="ocr-candidate ${index === selectedNameCandidate ? 'selected' : ''}" onclick="applyNameCandidate(${index})">${escapeHtml(name)}</button>`
+  ).join('');
+}
+
+function applyNameCandidate(index) {
+  const form = document.getElementById('item-form');
+  if (!form || !pendingNameCandidates[index]) return;
+  selectedNameCandidate = index;
+  form.elements.name.value = pendingNameCandidates[index];
+  renderOcrCandidates();
+  setOcrStatus(`已选择“${pendingNameCandidates[index]}”，请核对后保存`);
+}
+
 function setPhotoButtonsDisabled(disabled) {
   document.querySelectorAll('.photo-btn').forEach(button => { button.disabled = disabled; });
 }
@@ -2064,6 +2104,47 @@ function compressItemPhoto(file) {
   });
 }
 
+function prepareOcrImage(photo) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onerror = () => reject(new Error('识别图片处理失败'));
+    image.onload = () => {
+      const longestSide = Math.max(image.width, image.height);
+      const scale = Math.max(0.1, Math.min(2, 1800 / longestSide));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const context = canvas.getContext('2d');
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+      const data = pixels.data;
+      let brightnessTotal = 0;
+      const pixelCount = data.length / 4;
+      for (let index = 0; index < data.length; index += 4) {
+        const gray = Math.round(data[index] * 0.299 + data[index + 1] * 0.587 + data[index + 2] * 0.114);
+        data[index] = gray;
+        data[index + 1] = gray;
+        data[index + 2] = gray;
+        brightnessTotal += gray;
+      }
+      const meanBrightness = brightnessTotal / pixelCount;
+      const brightnessOffset = Math.max(-30, Math.min(30, 145 - meanBrightness));
+      for (let index = 0; index < data.length; index += 4) {
+        const enhanced = Math.max(0, Math.min(255, (data[index] - 128) * 1.3 + 128 + brightnessOffset));
+        data[index] = enhanced;
+        data[index + 1] = enhanced;
+        data[index + 2] = enhanced;
+      }
+      context.putImageData(pixels, 0, 0);
+      resolve(canvas.toDataURL('image/jpeg', 0.92));
+    };
+    image.src = photo;
+  });
+}
+
 async function handleItemPhoto(input) {
   const file = input.files && input.files[0];
   input.value = '';
@@ -2074,6 +2155,7 @@ async function handleItemPhoto(input) {
   }
 
   const runId = ++ocrRunId;
+  clearOcrCandidates();
   setOcrStatus('正在处理照片…');
   try {
     const photo = await compressItemPhoto(file);
@@ -2090,6 +2172,7 @@ async function handleItemPhoto(input) {
 function removeItemPhoto() {
   ocrRunId++;
   pendingItemPhoto = '';
+  clearOcrCandidates();
   updateItemPhotoPreview();
   setPhotoButtonsDisabled(false);
   setOcrStatus('照片已移除，可重新拍照或从相册选择');
@@ -2098,6 +2181,7 @@ function removeItemPhoto() {
 function retryItemOcr() {
   if (!pendingItemPhoto) return;
   const runId = ++ocrRunId;
+  clearOcrCandidates();
   recognizeItemPhoto(pendingItemPhoto, runId);
 }
 
@@ -2130,28 +2214,55 @@ function loadTesseractLibrary() {
 
 async function recognizeItemPhoto(photo, runId) {
   let worker = null;
+  let currentPass = 1;
   setPhotoButtonsDisabled(true);
   setOcrStatus('正在加载中英文识别组件，首次使用需联网下载…');
   try {
     await loadTesseractLibrary();
     if (runId !== ocrRunId) return;
+    setOcrStatus('正在增强照片清晰度…');
+    const enhancedPhoto = await prepareOcrImage(photo);
+    if (runId !== ocrRunId) return;
+
     worker = await Tesseract.createWorker(['chi_sim', 'eng'], 1, {
       logger: message => {
         if (runId === ocrRunId && message.status === 'recognizing text') {
-          setOcrStatus(`正在识别物品名称 ${Math.round((message.progress || 0) * 100)}%…`);
+          setOcrStatus(`正在进行第 ${currentPass}/2 轮识别 ${Math.round((message.progress || 0) * 100)}%…`);
         }
       }
     });
     if (runId !== ocrRunId) return;
-    const result = await worker.recognize(photo);
-    if (runId !== ocrRunId) return;
-    const name = extractItemName(result.data.text || '');
-    if (name) {
+
+    const attempts = [
+      { image: enhancedPhoto, pageMode: '11' },
+      { image: photo, pageMode: '3' }
+    ];
+    const recognizedTexts = [];
+    for (let index = 0; index < attempts.length; index++) {
+      currentPass = index + 1;
+      setOcrStatus(`正在进行第 ${currentPass}/2 轮识别…`);
+      await worker.setParameters({
+        tessedit_pageseg_mode: attempts[index].pageMode,
+        preserve_interword_spaces: '1',
+        user_defined_dpi: '300'
+      });
+      const result = await worker.recognize(attempts[index].image);
+      if (runId !== ocrRunId) return;
+      if (result.data.text && result.data.text.trim()) recognizedTexts.push(result.data.text);
+    }
+
+    pendingNameCandidates = extractItemNameCandidates(recognizedTexts, 4);
+    selectedNameCandidate = 0;
+    if (pendingNameCandidates.length) {
       const form = document.getElementById('item-form');
-      if (form) form.elements.name.value = name;
-      setOcrStatus(`已识别为“${name}”，请核对后保存`);
+      if (form) form.elements.name.value = pendingNameCandidates[0];
+      renderOcrCandidates();
+      setOcrStatus(pendingNameCandidates.length > 1
+        ? '已填入最可能的名称，也可点击下方其他候选更换'
+        : `已识别为“${pendingNameCandidates[0]}”，请核对后保存`);
       toast('物品名称已自动填入，请核对', 'success');
     } else {
+      clearOcrCandidates();
       setOcrStatus('未识别出合适的物品名称，请手动填写');
     }
   } catch (error) {
@@ -2165,28 +2276,55 @@ async function recognizeItemPhoto(photo, runId) {
   }
 }
 
-function extractItemName(text) {
-  const ignored = /生产日期|保质期|有效期|净含量|规格|配料|成分|贮存|储存|储藏|生产商|制造商|委托商|地址|电话|传真|网址|许可证|执行标准|产品标准|食用方法|使用方法|注意事项|条形码|批号|http|www\.|客服|营养|能量|蛋白质|脂肪|碳水化合物/i;
-  const productHints = /牛奶|酸奶|奶粉|饮用水|矿泉水|果汁|咖啡|茶叶|饼干|面包|方便面|大米|面粉|食用油|酱油|食醋|食盐|白糖|红糖|感冒|退烧|止咳|胶囊|药片|片剂|颗粒|口服液|软膏|眼药水|牙膏|牙刷|纸巾|卫生纸|洗发水|护发素|沐浴露|洗衣液|洗洁精|面膜|面霜|乳液|精华|口红|防晒霜/;
-  const candidates = [];
-  text.split(/\r?\n/).forEach((rawLine, index) => {
-    const line = rawLine.replace(/[|丨]/g, ' ').replace(/\s+/g, ' ').trim();
-    const compactLine = line.replace(/\s+/g, '');
-    if (compactLine.length < 2 || compactLine.length > 40 || ignored.test(compactLine)) return;
-    if (!/[\u4e00-\u9fffA-Za-z]/.test(compactLine)) return;
-    if (/^\d{4}[-/.年]\d{1,2}/.test(compactLine)) return;
+function extractItemNameCandidates(texts, limit = 4) {
+  const ignored = /生产日期|保质期|有效期|净含量|规格|配料|成分|贮存|储存|储藏|生产商|制造商|委托商|地址|电话|传真|网址|许可证|执行标准|产品标准|食用方法|使用方法|注意事项|条形码|批号|http|www\.|客服|营养|能量|蛋白质|脂肪|碳水化合物|过敏原|致敏/i;
+  const productHints = /牛奶|酸奶|奶粉|饮用水|矿泉水|果汁|咖啡|茶叶|饼干|面包|方便面|大米|面粉|食用油|酱油|食醋|食盐|白糖|红糖|感冒|退烧|止咳|胶囊|药片|片剂|颗粒|口服液|软膏|眼药水|牙膏|牙刷|纸巾|卫生纸|洗发水|护发素|沐浴露|洗衣液|洗衣凝珠|洗洁精|消毒液|清洁剂|面膜|面霜|乳液|精华|口红|防晒霜/;
+  const candidateMap = new Map();
+  const sourceTexts = Array.isArray(texts) ? texts : [texts];
 
-    const displayName = line.replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1').trim();
-    const chineseCount = (compactLine.match(/[\u4e00-\u9fff]/g) || []).length;
-    let score = Math.min(chineseCount, 12) * 2 - index * 0.25;
-    if (chineseCount >= 2) score += 5;
-    if (compactLine.length >= 2 && compactLine.length <= 18) score += 5;
-    if (compactLine.length > 24) score -= 4;
-    if (productHints.test(compactLine)) score += 12;
-    candidates.push({ name: displayName.slice(0, 30), score });
+  sourceTexts.forEach(text => {
+    const seenInPass = new Set();
+    (text || '').split(/\r?\n/).forEach((rawLine, index) => {
+      const line = rawLine.replace(/[|丨]/g, ' ').replace(/\s+/g, ' ').trim();
+      const compactLine = line.replace(/\s+/g, '');
+      if (compactLine.length < 2 || compactLine.length > 40 || ignored.test(compactLine)) return;
+      if (!/[\u4e00-\u9fffA-Za-z]/.test(compactLine)) return;
+      if (/^\d{4}[-/.年]\d{1,2}/.test(compactLine)) return;
+      if (/^(食品|药品|日用品|正品|原装|全新|品牌)$/.test(compactLine)) return;
+      const digitCount = (compactLine.match(/\d/g) || []).length;
+      if (digitCount / compactLine.length > 0.55) return;
+
+      const displayName = line.replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1').trim().slice(0, 30);
+      const key = compactLine.replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, '').toLowerCase();
+      if (key.length < 2 || seenInPass.has(key)) return;
+      seenInPass.add(key);
+
+      const chineseCount = (compactLine.match(/[\u4e00-\u9fff]/g) || []).length;
+      let score = Math.min(chineseCount, 12) * 2 - index * 0.3;
+      if (chineseCount >= 2) score += 5;
+      if (compactLine.length >= 2 && compactLine.length <= 18) score += 5;
+      if (compactLine.length > 24) score -= 5;
+      if (/[:：]/.test(line)) score -= 7;
+      if (productHints.test(compactLine)) score += 14;
+
+      const existing = candidateMap.get(key);
+      if (existing) {
+        existing.score = Math.max(existing.score, score) + 4;
+        existing.occurrences++;
+      } else {
+        candidateMap.set(key, { name: displayName, score, occurrences: 1 });
+      }
+    });
   });
-  candidates.sort((a, b) => b.score - a.score);
-  return candidates.length ? candidates[0].name : '';
+
+  return [...candidateMap.values()]
+    .sort((a, b) => b.score - a.score || b.occurrences - a.occurrences)
+    .slice(0, limit)
+    .map(candidate => candidate.name);
+}
+
+function extractItemName(text) {
+  return extractItemNameCandidates([text], 1)[0] || '';
 }
 
 function updateReminderHint(catId) {
@@ -2439,6 +2577,8 @@ function deleteLocConfirm(id) {
 function closeModal() {
   ocrRunId++;
   pendingItemPhoto = '';
+  pendingNameCandidates = [];
+  selectedNameCandidate = 0;
   document.getElementById('modal-overlay').classList.remove('show');
   document.getElementById('modal-overlay').innerHTML = '';
   editingItemId = null;
