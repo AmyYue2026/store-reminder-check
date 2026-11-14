@@ -1,5 +1,5 @@
-// 囤货管家 Service Worker v3
-const CACHE_NAME = 'stockpile-tracker-v3';
+// 囤货管家 Service Worker v4
+const CACHE_NAME = 'stockpile-tracker-v4';
 const ASSETS = [
   './',
   './index.html',

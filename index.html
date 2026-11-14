@@ -243,6 +243,22 @@ select.form-control{appearance:none;-webkit-appearance:none;
 .input-prefix{display:flex;align-items:center;gap:4px;}
 .input-prefix .form-control{flex:1;}
 .input-suffix{font-size:13px;color:var(--text-secondary);white-space:nowrap;}
+.date-selects{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:7px;}
+.date-selects .form-control{padding-left:9px;padding-right:25px;background-position:right 7px center;font-size:14px;}
+.photo-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.photo-btn{
+  border:1.5px dashed var(--primary-light);border-radius:10px;background:#eef2ff;color:var(--primary-dark);
+  padding:11px 8px;font-size:14px;font-weight:600;cursor:pointer;
+}
+.photo-btn:active{background:#e0e7ff;}
+.photo-btn:disabled{opacity:.55;cursor:wait;}
+.photo-preview{margin-top:10px;display:flex;align-items:center;gap:12px;}
+.photo-preview img{width:88px;height:88px;object-fit:cover;border-radius:10px;border:1px solid var(--border);background:#fff;}
+.photo-preview-actions{display:flex;flex-direction:column;gap:7px;align-items:flex-start;}
+.photo-text-btn{border:none;background:none;color:var(--primary);font-size:13px;padding:3px 0;cursor:pointer;}
+.photo-text-btn.danger{color:var(--danger);}
+.ocr-status{font-size:12px;color:var(--text-secondary);line-height:1.5;margin-top:7px;}
+.item-photo-thumb{width:50px;height:50px;object-fit:cover;border-radius:9px;flex-shrink:0;border:1px solid var(--border);}
 
 /* Buttons */
 .btn{
@@ -1159,6 +1175,19 @@ select.form-control { appearance: none; background-image: url("data:image/svg+xm
 .input-prefix { display: flex; align-items: center; gap: 4px; }
 .input-prefix .form-control { flex: 1 1 0%; }
 .input-suffix { font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
+.date-selects { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 7px; }
+.date-selects .form-control { padding-left: 9px; padding-right: 25px; background-position: right 7px center; font-size: 14px; }
+.photo-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.photo-btn { border: 1.5px dashed var(--primary-light); border-radius: 10px; background: rgb(238, 242, 255); color: var(--primary-dark); padding: 11px 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.photo-btn:active { background: rgb(224, 231, 255); }
+.photo-btn:disabled { opacity: 0.55; cursor: wait; }
+.photo-preview { margin-top: 10px; display: flex; align-items: center; gap: 12px; }
+.photo-preview img { width: 88px; height: 88px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); background: rgb(255, 255, 255); }
+.photo-preview-actions { display: flex; flex-direction: column; gap: 7px; align-items: flex-start; }
+.photo-text-btn { border: none; background: none; color: var(--primary); font-size: 13px; padding: 3px 0px; cursor: pointer; }
+.photo-text-btn.danger { color: var(--danger); }
+.ocr-status { font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin-top: 7px; }
+.item-photo-thumb { width: 50px; height: 50px; object-fit: cover; border-radius: 9px; flex-shrink: 0; border: 1px solid var(--border); }
 .btn { border: none; border-radius: 10px; padding: 12px 20px; font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity 0.2s; width: 100%; }
 .btn:active { opacity: 0.8; }
 .btn-primary { background: var(--primary); color: rgb(255, 255, 255); }
@@ -1386,6 +1415,9 @@ let searchQuery = '';
 let filterCatId = 'all';
 let collapsedCats = {};
 let reminderInterval = null;
+let pendingItemPhoto = '';
+let ocrRunId = 0;
+let ocrLibraryPromise = null;
 
 function loadData() {
   try {
@@ -1697,6 +1729,7 @@ function renderItemCard(item, showActions) {
 
   let html = `
     <div class="item-card status-${status.class}">
+      ${item.photo ? `<img class="item-photo-thumb" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}">` : ''}
       <div class="item-info">
         <div class="item-name">
           ${escapeHtml(item.name)}
@@ -1829,10 +1862,77 @@ function renderLocations() {
   return html;
 }
 
+/* ==================== 日期下拉选择 ==================== */
+function renderDateSelector(field, value) {
+  const parts = (value || '').split('-');
+  const selectedYear = parts[0] ? parseInt(parts[0], 10) : 0;
+  const selectedMonth = parts[1] ? parseInt(parts[1], 10) : 0;
+  const selectedDay = parts[2] ? parseInt(parts[2], 10) : 0;
+  const currentYear = new Date().getFullYear();
+  let minYear = field === 'productionDate' ? currentYear - 30 : currentYear - 10;
+  let maxYear = field === 'productionDate' ? currentYear : currentYear + 20;
+  if (selectedYear) {
+    minYear = Math.min(minYear, selectedYear);
+    maxYear = Math.max(maxYear, selectedYear);
+  }
+
+  let yearOptions = '<option value="">年份</option>';
+  for (let year = maxYear; year >= minYear; year--) {
+    yearOptions += `<option value="${year}" ${year === selectedYear ? 'selected' : ''}>${year}年</option>`;
+  }
+  let monthOptions = '<option value="">月份</option>';
+  for (let month = 1; month <= 12; month++) {
+    monthOptions += `<option value="${month}" ${month === selectedMonth ? 'selected' : ''}>${month}月</option>`;
+  }
+  const dayCount = selectedYear && selectedMonth ? new Date(selectedYear, selectedMonth, 0).getDate() : 31;
+  let dayOptions = '<option value="">日期</option>';
+  for (let day = 1; day <= dayCount; day++) {
+    dayOptions += `<option value="${day}" ${day === selectedDay ? 'selected' : ''}>${day}日</option>`;
+  }
+
+  return `<div class="date-selects" data-date-field="${field}">
+    <input type="hidden" name="${field}" value="${value || ''}">
+    <select class="form-control" data-part="year" aria-label="年份" onchange="updateDateSelector('${field}')">${yearOptions}</select>
+    <select class="form-control" data-part="month" aria-label="月份" onchange="updateDateSelector('${field}')">${monthOptions}</select>
+    <select class="form-control" data-part="day" aria-label="日期" onchange="updateDateSelector('${field}')">${dayOptions}</select>
+  </div>`;
+}
+
+function updateDateSelector(field) {
+  const wrapper = document.querySelector(`[data-date-field="${field}"]`);
+  if (!wrapper) return;
+  const year = wrapper.querySelector('[data-part="year"]').value;
+  const month = wrapper.querySelector('[data-part="month"]').value;
+  const daySelect = wrapper.querySelector('[data-part="day"]');
+  const previousDay = parseInt(daySelect.value, 10) || 0;
+  const dayCount = year && month ? new Date(Number(year), Number(month), 0).getDate() : 31;
+
+  let dayOptions = '<option value="">日期</option>';
+  for (let day = 1; day <= dayCount; day++) {
+    dayOptions += `<option value="${day}">${day}日</option>`;
+  }
+  daySelect.innerHTML = dayOptions;
+  if (previousDay) daySelect.value = String(Math.min(previousDay, dayCount));
+
+  const day = daySelect.value;
+  wrapper.querySelector('input[type="hidden"]').value = year && month && day
+    ? `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    : '';
+}
+
+function hasPartialDate(field) {
+  const wrapper = document.querySelector(`[data-date-field="${field}"]`);
+  if (!wrapper) return false;
+  const parts = [...wrapper.querySelectorAll('select')].map(select => select.value);
+  return parts.some(Boolean) && !wrapper.querySelector('input[type="hidden"]').value;
+}
+
 /* ==================== 物品CRUD ==================== */
 function openItemModal(id) {
   editingItemId = id || null;
   const item = id ? state.items.find(i => i.id === id) : null;
+  pendingItemPhoto = item && item.photo ? item.photo : '';
+  ocrRunId++;
 
   const catOptions = state.categories.map(c =>
     `<option value="${c.id}" ${item && item.categoryId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
@@ -1842,8 +1942,6 @@ function openItemModal(id) {
     `<option value="${l.id}" ${item && item.locationId === l.id ? 'selected' : ''}>${escapeHtml(l.name)}</option>`
   ).join('');
 
-  const today = formatDate(new Date());
-
   const modal = `
     <div class="modal">
       <div class="modal-header">
@@ -1852,8 +1950,19 @@ function openItemModal(id) {
       </div>
       <form id="item-form" onsubmit="saveItem(event)">
         <div class="form-group">
+          <label class="form-label">物品照片</label>
+          <div class="photo-actions">
+            <button type="button" class="photo-btn" onclick="document.getElementById('photo-camera-input').click()">拍照并识别</button>
+            <button type="button" class="photo-btn" onclick="document.getElementById('photo-gallery-input').click()">从相册选择</button>
+          </div>
+          <input id="photo-camera-input" type="file" accept="image/*" capture="environment" hidden onchange="handleItemPhoto(this)">
+          <input id="photo-gallery-input" type="file" accept="image/*" hidden onchange="handleItemPhoto(this)">
+          <div id="item-photo-preview">${renderItemPhotoPreview(pendingItemPhoto)}</div>
+          <div id="ocr-status" class="ocr-status">照片仅在手机本地处理和保存，识别后的名称可手动修改</div>
+        </div>
+        <div class="form-group">
           <label class="form-label">物品名称 <span class="req">*</span></label>
-          <input type="text" class="form-control" name="name" required value="${item ? escapeHtml(item.name) : ''}" placeholder="如：牛奶、感冒药..." autofocus>
+          <input type="text" class="form-control" name="name" required value="${item ? escapeHtml(item.name) : ''}" placeholder="如：牛奶、感冒药...">
         </div>
         <div class="form-row">
           <div class="form-group">
@@ -1873,15 +1982,13 @@ function openItemModal(id) {
           <label class="form-label">单位</label>
           <input type="text" class="form-control" name="unit" value="${item ? escapeHtml(item.unit || '') : ''}" placeholder="个/瓶/盒/袋...">
         </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label">生产日期</label>
-            <input type="date" class="form-control" name="productionDate" value="${item ? item.productionDate || '' : ''}" max="${today}">
-          </div>
-          <div class="form-group">
-            <label class="form-label">保质期至</label>
-            <input type="date" class="form-control" name="expirationDate" value="${item ? item.expirationDate || '' : ''}">
-          </div>
+        <div class="form-group">
+          <label class="form-label">生产日期</label>
+          ${renderDateSelector('productionDate', item ? item.productionDate || '' : '')}
+        </div>
+        <div class="form-group">
+          <label class="form-label">保质期至</label>
+          ${renderDateSelector('expirationDate', item ? item.expirationDate || '' : '')}
         </div>
         <div class="form-group">
           <label class="form-label">放置位置 <span class="req">*</span></label>
@@ -1909,6 +2016,179 @@ function openItemModal(id) {
   if (catSelect) updateReminderHint(catSelect.value);
 }
 
+/* ==================== 物品照片与文字识别 ==================== */
+function renderItemPhotoPreview(photo) {
+  if (!photo) return '';
+  return `<div class="photo-preview">
+    <img src="${escapeHtml(photo)}" alt="物品照片预览">
+    <div class="photo-preview-actions">
+      <button type="button" class="photo-text-btn" onclick="retryItemOcr()">重新识别名称</button>
+      <button type="button" class="photo-text-btn danger" onclick="removeItemPhoto()">移除照片</button>
+    </div>
+  </div>`;
+}
+
+function updateItemPhotoPreview() {
+  const preview = document.getElementById('item-photo-preview');
+  if (preview) preview.innerHTML = renderItemPhotoPreview(pendingItemPhoto);
+}
+
+function setOcrStatus(message) {
+  const status = document.getElementById('ocr-status');
+  if (status) status.textContent = message;
+}
+
+function setPhotoButtonsDisabled(disabled) {
+  document.querySelectorAll('.photo-btn').forEach(button => { button.disabled = disabled; });
+}
+
+function compressItemPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('照片读取失败'));
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => reject(new Error('照片格式不支持'));
+      image.onload = () => {
+        const maxDimension = 1280;
+        const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.75));
+      };
+      image.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleItemPhoto(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  if (file.type && !file.type.startsWith('image/')) {
+    toast('请选择图片文件', 'error');
+    return;
+  }
+
+  const runId = ++ocrRunId;
+  setOcrStatus('正在处理照片…');
+  try {
+    const photo = await compressItemPhoto(file);
+    if (runId !== ocrRunId) return;
+    pendingItemPhoto = photo;
+    updateItemPhotoPreview();
+    await recognizeItemPhoto(photo, runId);
+  } catch (error) {
+    console.error('Photo error:', error);
+    if (runId === ocrRunId) setOcrStatus('照片处理失败，请重新拍摄或选择其他照片');
+  }
+}
+
+function removeItemPhoto() {
+  ocrRunId++;
+  pendingItemPhoto = '';
+  updateItemPhotoPreview();
+  setPhotoButtonsDisabled(false);
+  setOcrStatus('照片已移除，可重新拍照或从相册选择');
+}
+
+function retryItemOcr() {
+  if (!pendingItemPhoto) return;
+  const runId = ++ocrRunId;
+  recognizeItemPhoto(pendingItemPhoto, runId);
+}
+
+function loadTesseractLibrary() {
+  if (window.Tesseract) return Promise.resolve();
+  if (ocrLibraryPromise) return ocrLibraryPromise;
+
+  const sources = [
+    'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+    'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js'
+  ];
+  ocrLibraryPromise = new Promise((resolve, reject) => {
+    let index = 0;
+    function loadNext() {
+      if (index >= sources.length) {
+        ocrLibraryPromise = null;
+        reject(new Error('文字识别组件加载失败'));
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = sources[index++];
+      script.onload = resolve;
+      script.onerror = () => { script.remove(); loadNext(); };
+      document.head.appendChild(script);
+    }
+    loadNext();
+  });
+  return ocrLibraryPromise;
+}
+
+async function recognizeItemPhoto(photo, runId) {
+  let worker = null;
+  setPhotoButtonsDisabled(true);
+  setOcrStatus('正在加载中英文识别组件，首次使用需联网下载…');
+  try {
+    await loadTesseractLibrary();
+    if (runId !== ocrRunId) return;
+    worker = await Tesseract.createWorker(['chi_sim', 'eng'], 1, {
+      logger: message => {
+        if (runId === ocrRunId && message.status === 'recognizing text') {
+          setOcrStatus(`正在识别物品名称 ${Math.round((message.progress || 0) * 100)}%…`);
+        }
+      }
+    });
+    if (runId !== ocrRunId) return;
+    const result = await worker.recognize(photo);
+    if (runId !== ocrRunId) return;
+    const name = extractItemName(result.data.text || '');
+    if (name) {
+      const form = document.getElementById('item-form');
+      if (form) form.elements.name.value = name;
+      setOcrStatus(`已识别为“${name}”，请核对后保存`);
+      toast('物品名称已自动填入，请核对', 'success');
+    } else {
+      setOcrStatus('未识别出合适的物品名称，请手动填写');
+    }
+  } catch (error) {
+    console.error('OCR error:', error);
+    if (runId === ocrRunId) {
+      setOcrStatus('文字识别失败，请保持网络畅通后点“重新识别名称”，或手动填写');
+    }
+  } finally {
+    if (worker) await worker.terminate().catch(() => {});
+    if (runId === ocrRunId) setPhotoButtonsDisabled(false);
+  }
+}
+
+function extractItemName(text) {
+  const ignored = /生产日期|保质期|有效期|净含量|规格|配料|成分|贮存|储存|储藏|生产商|制造商|委托商|地址|电话|传真|网址|许可证|执行标准|产品标准|食用方法|使用方法|注意事项|条形码|批号|http|www\.|客服|营养|能量|蛋白质|脂肪|碳水化合物/i;
+  const productHints = /牛奶|酸奶|奶粉|饮用水|矿泉水|果汁|咖啡|茶叶|饼干|面包|方便面|大米|面粉|食用油|酱油|食醋|食盐|白糖|红糖|感冒|退烧|止咳|胶囊|药片|片剂|颗粒|口服液|软膏|眼药水|牙膏|牙刷|纸巾|卫生纸|洗发水|护发素|沐浴露|洗衣液|洗洁精|面膜|面霜|乳液|精华|口红|防晒霜/;
+  const candidates = [];
+  text.split(/\r?\n/).forEach((rawLine, index) => {
+    const line = rawLine.replace(/[|丨]/g, ' ').replace(/\s+/g, ' ').trim();
+    const compactLine = line.replace(/\s+/g, '');
+    if (compactLine.length < 2 || compactLine.length > 40 || ignored.test(compactLine)) return;
+    if (!/[\u4e00-\u9fffA-Za-z]/.test(compactLine)) return;
+    if (/^\d{4}[-/.年]\d{1,2}/.test(compactLine)) return;
+
+    const displayName = line.replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1').trim();
+    const chineseCount = (compactLine.match(/[\u4e00-\u9fff]/g) || []).length;
+    let score = Math.min(chineseCount, 12) * 2 - index * 0.25;
+    if (chineseCount >= 2) score += 5;
+    if (compactLine.length >= 2 && compactLine.length <= 18) score += 5;
+    if (compactLine.length > 24) score -= 4;
+    if (productHints.test(compactLine)) score += 12;
+    candidates.push({ name: displayName.slice(0, 30), score });
+  });
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates.length ? candidates[0].name : '';
+}
+
 function updateReminderHint(catId) {
   const hint = document.getElementById('reminder-hint');
   if (!hint) return;
@@ -1924,39 +2204,56 @@ function saveItem(e) {
   e.preventDefault();
   const form = e.target;
   const data = {
-    name: form.name.value.trim(),
-    categoryId: form.categoryId.value,
-    quantity: parseFloat(form.quantity.value) || 1,
-    unit: form.unit.value.trim(),
-    productionDate: form.productionDate.value,
-    expirationDate: form.expirationDate.value,
-    locationId: form.locationId.value,
-    notes: form.notes.value.trim()
+    name: form.elements.name.value.trim(),
+    categoryId: form.elements.categoryId.value,
+    quantity: parseFloat(form.elements.quantity.value) || 1,
+    unit: form.elements.unit.value.trim(),
+    productionDate: form.elements.productionDate.value,
+    expirationDate: form.elements.expirationDate.value,
+    locationId: form.elements.locationId.value,
+    notes: form.elements.notes.value.trim(),
+    photo: pendingItemPhoto
   };
 
   if (!data.name) { toast('请填写物品名称', 'error'); return; }
   if (!data.categoryId) { toast('请选择分类', 'error'); return; }
   if (!data.locationId) { toast('请选择放置位置', 'error'); return; }
-
+  if (hasPartialDate('productionDate')) { toast('请完整选择生产日期的年、月、日', 'error'); return; }
+  if (hasPartialDate('expirationDate')) { toast('请完整选择保质期的年、月、日', 'error'); return; }
+  if (data.productionDate && data.productionDate > formatDate(new Date())) {
+    toast('生产日期不能晚于今天', 'error'); return;
+  }
   if (data.productionDate && data.expirationDate && data.productionDate > data.expirationDate) {
     toast('生产日期不能晚于保质期', 'error'); return;
   }
 
+  let nextItems;
+  const notifiedItems = { ...(state.settings.notifiedItems || {}) };
+  let successMessage;
   if (editingItemId) {
-    const item = state.items.find(i => i.id === editingItemId);
-    if (item) {
-      Object.assign(item, data);
-      // Reset notification status if expiration date changed
-      delete state.settings.notifiedItems[editingItemId];
-    }
-    toast('物品已更新', 'success');
+    nextItems = state.items.map(item => item.id === editingItemId ? { ...item, ...data } : item);
+    delete notifiedItems[editingItemId];
+    successMessage = '物品已更新';
   } else {
-    const newItem = { id: uid(), ...data, createdAt: Date.now() };
-    state.items.push(newItem);
-    toast('物品已添加', 'success');
+    nextItems = [...state.items, { id: uid(), ...data, createdAt: Date.now() }];
+    successMessage = '物品已添加';
   }
 
-  saveData();
+  const nextState = {
+    ...state,
+    items: nextItems,
+    settings: { ...state.settings, notifiedItems }
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+  } catch (error) {
+    console.error('Save item error:', error);
+    toast('保存失败：本地存储空间不足，请移除部分照片或导出备份后清理', 'error');
+    return;
+  }
+
+  state = nextState;
+  toast(successMessage, 'success');
   closeModal();
   render();
   checkReminders();
@@ -2140,6 +2437,8 @@ function deleteLocConfirm(id) {
 
 /* ==================== 通用Modal ==================== */
 function closeModal() {
+  ocrRunId++;
+  pendingItemPhoto = '';
   document.getElementById('modal-overlay').classList.remove('show');
   document.getElementById('modal-overlay').innerHTML = '';
   editingItemId = null;
