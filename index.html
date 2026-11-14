@@ -19,6 +19,13 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <title>囤货管家</title>
+<script type="importmap">
+{
+  "imports": {
+    "onnxruntime-web": "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/+esm"
+  }
+}
+</script>
 <style>
 :root{
   --primary:#6366f1;
@@ -260,6 +267,38 @@ select.form-control{appearance:none;-webkit-appearance:none;
 .photo-text-btn{border:none;background:none;color:var(--primary);font-size:13px;padding:3px 0;cursor:pointer;}
 .photo-text-btn.danger{color:var(--danger);}
 .ocr-status{font-size:12px;color:var(--text-secondary);line-height:1.5;margin-top:7px;}
+/* 相机取景与透视校正 */
+.camera-overlay,.perspective-overlay,.quality-overlay{position:fixed;inset:0;z-index:200;background:#000;display:flex;flex-direction:column;}
+.camera-overlay video{flex:1;width:100%;height:100%;object-fit:cover;background:#000;}
+.camera-guide{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;}
+.camera-guide-frame{width:84%;aspect-ratio:16/10;border:2px solid rgba(255,255,255,.9);border-radius:14px;box-shadow:0 0 0 9999px rgba(0,0,0,.35);position:relative;}
+.camera-guide-frame::before,.camera-guide-frame::after{content:"";position:absolute;width:26px;height:26px;border:4px solid #a5b4fc;}
+.camera-guide-frame::before{left:-2px;top:-2px;border-right:none;border-bottom:none;border-radius:14px 0 0 0;}
+.camera-guide-frame::after{right:-2px;bottom:-2px;border-left:none;border-top:none;border-radius:0 0 14px 0;}
+.camera-guide-tip{position:absolute;bottom:calc(50% - 12vh);color:#fff;font-size:13px;text-align:center;padding:0 24px;text-shadow:0 1px 3px rgba(0,0,0,.8);}
+.camera-controls{height:104px;display:flex;align-items:center;justify-content:space-around;background:rgba(0,0,0,.75);padding-bottom:env(safe-area-inset-bottom);}
+.camera-controls button{background:none;border:none;color:#fff;font-size:15px;padding:12px;}
+.camera-shutter{width:68px;height:68px;border-radius:50%;background:#fff;border:5px solid rgba(255,255,255,.4)!important;padding:0!important;}
+.perspective-overlay{background:#111;justify-content:center;}
+.perspective-stage{position:relative;margin:0 16px;touch-action:none;}
+.perspective-stage img{display:block;width:100%;border-radius:10px;user-select:none;-webkit-user-drag:none;}
+.perspective-stage svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;}
+.perspective-handle{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:3px solid #fff;background:rgba(99,102,241,.7);box-shadow:0 2px 8px rgba(0,0,0,.4);touch-action:none;}
+.perspective-tip{color:#d1d5db;font-size:13px;text-align:center;line-height:1.6;margin:14px 20px 0;}
+.perspective-actions{display:flex;gap:10px;justify-content:center;margin-top:18px;padding:0 16px 20px;}
+.perspective-actions button{flex:1;max-width:160px;padding:12px 10px;border-radius:10px;border:none;font-size:14px;font-weight:600;}
+.perspective-actions .ghost{background:#374151;color:#fff;}
+.perspective-actions .primary{background:var(--primary);color:#fff;}
+.quality-overlay{background:rgba(17,24,39,.96);justify-content:center;padding:24px;}
+.quality-card{background:#fff;border-radius:16px;padding:18px;max-width:340px;margin:0 auto;}
+.quality-card img{width:100%;max-height:200px;object-fit:contain;border-radius:10px;background:#f3f4f6;margin-bottom:12px;}
+.quality-card h3{font-size:16px;margin-bottom:10px;color:#b45309;}
+.quality-card ul{list-style:none;font-size:13px;color:var(--text);line-height:1.7;margin-bottom:14px;}
+.quality-card li::before{content:"•";color:var(--warning);margin-right:6px;}
+.quality-actions{display:flex;gap:10px;}
+.quality-actions button{flex:1;padding:11px;border-radius:10px;border:none;font-size:14px;font-weight:600;}
+.quality-actions .ghost{background:#e5e7eb;color:var(--text);}
+.quality-actions .primary{background:var(--primary);color:#fff;}
 .ocr-candidates{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
 .ocr-candidate-label{width:100%;font-size:12px;color:var(--text-secondary);}
 .ocr-candidate{border:1px solid var(--primary-light);background:#eef2ff;color:var(--primary-dark);border-radius:16px;padding:5px 10px;font-size:12px;cursor:pointer;}
@@ -428,7 +467,6 @@ let selectedNameCandidate = 0;
 let lastOcrTexts = [];
 let voiceRecognition = null;
 let ocrRunId = 0;
-let ocrLibraryPromise = null;
 
 function loadData() {
   try {
@@ -965,13 +1003,13 @@ function openItemModal(id) {
         <div class="form-group">
           <label class="form-label">物品照片</label>
           <div class="photo-actions">
-            <button type="button" class="photo-btn" onclick="document.getElementById('photo-camera-input').click()">拍照并识别</button>
+            <button type="button" class="photo-btn" onclick="startCameraCapture()">拍照并识别</button>
             <button type="button" class="photo-btn" onclick="document.getElementById('photo-gallery-input').click()">从相册选择</button>
           </div>
           <input id="photo-camera-input" type="file" accept="image/*" capture="environment" hidden onchange="handleItemPhoto(this)">
           <input id="photo-gallery-input" type="file" accept="image/*" hidden onchange="handleItemPhoto(this)">
           <div id="item-photo-preview">${renderItemPhotoPreview(pendingItemPhoto)}</div>
-          <div id="ocr-status" class="ocr-status">对准包装正面的中文名称，让文字尽量占满画面；照片仅在手机本地处理和保存</div>
+          <div id="ocr-status" class="ocr-status">拍照后自动识别包装文字；把名称文字放进取景框、尽量填满画面，识别更准</div>
           <div id="ocr-candidates" class="ocr-candidates"></div>
           <div id="ocr-raw-wrap"></div>
         </div>
@@ -1099,13 +1137,12 @@ function compressItemPhoto(file) {
       const image = new Image();
       image.onerror = () => reject(new Error('照片格式不支持'));
       image.onload = () => {
-        const maxDimension = 1280;
-        const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
+        const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(image.width * scale));
         canvas.height = Math.max(1, Math.round(image.height * scale));
         canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.75));
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
       };
       image.src = reader.result;
     };
@@ -1113,45 +1150,580 @@ function compressItemPhoto(file) {
   });
 }
 
-function prepareOcrImage(photo) {
+/* ==================== 相机取景 / 画质检测 / 四点透视校正 ==================== */
+let cameraStream = null;
+let qualityCanvas = null;
+let perspectiveState = null;
+
+async function startCameraCapture() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    document.getElementById('photo-camera-input').click();
+    return;
+  }
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 },
+        height: { ideal: 1440 }
+      }
+    });
+  } catch (error) {
+    console.warn('Camera error:', error);
+    toast('无法打开相机预览，已切换到系统相机', 'warning');
+    document.getElementById('photo-camera-input').click();
+    return;
+  }
+
+  const overlay = document.createElement('div');
+  overlay.className = 'camera-overlay';
+  overlay.id = 'camera-overlay';
+  overlay.innerHTML = `
+    <video id="camera-video" autoplay playsinline muted></video>
+    <div class="camera-guide">
+      <div class="camera-guide-frame"></div>
+      <p class="camera-guide-tip">把包装上的名称文字放进框内，尽量填满、不要倾斜和反光</p>
+    </div>
+    <div class="camera-controls">
+      <button type="button" onclick="closeCameraCapture()">取消</button>
+      <button type="button" class="camera-shutter" aria-label="拍摄" onclick="captureCameraFrame()"></button>
+      <button type="button" onclick="pickFromCameraOverlay()">相册</button>
+    </div>`;
+  document.body.appendChild(overlay);
+  const video = overlay.querySelector('video');
+  video.srcObject = cameraStream;
+  try { await video.play(); } catch (error) { /* ignore autoplay rejection */ }
+}
+
+function stopCameraStream() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+  }
+  const overlay = document.getElementById('camera-overlay');
+  if (overlay) overlay.remove();
+}
+
+function closeCameraCapture() { stopCameraStream(); }
+
+function pickFromCameraOverlay() {
+  stopCameraStream();
+  document.getElementById('photo-gallery-input').click();
+}
+
+function captureCameraFrame() {
+  const video = document.getElementById('camera-video');
+  if (!video || !video.videoWidth || !video.videoHeight) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  stopCameraStream();
+  reviewCapturedFrame(canvas);
+}
+
+// 拉普拉斯方差判断清晰度，平均亮度判断暗光，过曝像素比例判断反光
+function analyseCaptureQuality(canvas) {
+  const maxSide = 480;
+  const scale = Math.min(1, maxSide / Math.max(canvas.width, canvas.height));
+  const width = Math.max(1, Math.round(canvas.width * scale));
+  const height = Math.max(1, Math.round(canvas.height * scale));
+  const sample = document.createElement('canvas');
+  sample.width = width;
+  sample.height = height;
+  const context = sample.getContext('2d', { willReadFrequently: true });
+  context.drawImage(canvas, 0, 0, width, height);
+  const data = context.getImageData(0, 0, width, height).data;
+
+  const gray = new Float32Array(width * height);
+  let brightnessSum = 0;
+  let glarePixels = 0;
+  for (let index = 0; index < gray.length; index++) {
+    const offset = index * 4;
+    const value = data[offset] * 0.299 + data[offset + 1] * 0.587 + data[offset + 2] * 0.114;
+    gray[index] = value;
+    brightnessSum += value;
+    if (value > 248) glarePixels++;
+  }
+  const meanBrightness = brightnessSum / gray.length;
+  const glareRatio = glarePixels / gray.length;
+
+  let lapSum = 0;
+  let lapSquareSum = 0;
+  let count = 0;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const index = y * width + x;
+      const laplacian = gray[index - 1] + gray[index + 1] + gray[index - width] + gray[index + width] - 4 * gray[index];
+      lapSum += laplacian;
+      lapSquareSum += laplacian * laplacian;
+      count++;
+    }
+  }
+  const mean = count ? lapSum / count : 0;
+  const blurVariance = count ? lapSquareSum / count - mean * mean : 0;
+
+  const issues = [];
+  if (blurVariance < 45) issues.push('照片偏模糊，请拿稳手机、靠近包装再拍一张');
+  if (meanBrightness < 55) issues.push('光线偏暗，建议到明亮处拍摄');
+  if (glareRatio > 0.08) issues.push('画面有反光，建议换个角度避开灯光');
+  return issues;
+}
+
+function reviewCapturedFrame(canvas) {
+  const issues = analyseCaptureQuality(canvas);
+  if (!issues.length) {
+    openPerspectiveEditor(canvas);
+    return;
+  }
+  qualityCanvas = canvas;
+  const preview = canvas.toDataURL('image/jpeg', 0.6);
+  const overlay = document.createElement('div');
+  overlay.className = 'quality-overlay';
+  overlay.id = 'quality-overlay';
+  overlay.innerHTML = `
+    <div class="quality-card">
+      <img src="${preview}" alt="拍摄预览">
+      <h3>这张照片可能影响识别</h3>
+      <ul>${issues.map(issue => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>
+      <div class="quality-actions">
+        <button type="button" class="ghost" onclick="discardCapturedFrame()">重新拍</button>
+        <button type="button" class="primary" onclick="keepCapturedFrame()">仍然使用</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+}
+
+function discardCapturedFrame() {
+  const overlay = document.getElementById('quality-overlay');
+  if (overlay) overlay.remove();
+  qualityCanvas = null;
+  startCameraCapture();
+}
+
+function keepCapturedFrame() {
+  const overlay = document.getElementById('quality-overlay');
+  if (overlay) overlay.remove();
+  const canvas = qualityCanvas;
+  qualityCanvas = null;
+  if (canvas) openPerspectiveEditor(canvas);
+}
+
+function distanceBetween(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function solveHomography(from, to) {
+  const matrix = [];
+  const vector = [];
+  for (let index = 0; index < 4; index++) {
+    const { x, y } = from[index];
+    const { x: u, y: v } = to[index];
+    matrix.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+    vector.push(u);
+    matrix.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+    vector.push(v);
+  }
+  for (let column = 0; column < 8; column++) {
+    let pivot = column;
+    for (let row = column + 1; row < 8; row++) {
+      if (Math.abs(matrix[row][column]) > Math.abs(matrix[pivot][column])) pivot = row;
+    }
+    [matrix[column], matrix[pivot]] = [matrix[pivot], matrix[column]];
+    [vector[column], vector[pivot]] = [vector[pivot], vector[column]];
+    const divisor = matrix[column][column] || 1e-9;
+    for (let cell = column; cell < 8; cell++) matrix[column][cell] /= divisor;
+    vector[column] /= divisor;
+    for (let row = 0; row < 8; row++) {
+      if (row === column) continue;
+      const factor = matrix[row][column];
+      if (!factor) continue;
+      for (let cell = column; cell < 8; cell++) matrix[row][cell] -= factor * matrix[column][cell];
+      vector[row] -= factor * vector[column];
+    }
+  }
+  return {
+    h11: vector[0], h12: vector[1], h13: vector[2],
+    h21: vector[3], h22: vector[4], h23: vector[5],
+    h31: vector[6], h32: vector[7]
+  };
+}
+
+// 四点透视矫正：把任意四边形区域映射成正矩形（双线性采样）
+function perspectiveCorrect(source, corners) {
+  const topWidth = distanceBetween(corners[0], corners[1]);
+  const bottomWidth = distanceBetween(corners[3], corners[2]);
+  const leftHeight = distanceBetween(corners[0], corners[3]);
+  const rightHeight = distanceBetween(corners[1], corners[2]);
+  let outWidth = Math.round(Math.max(topWidth, bottomWidth));
+  let outHeight = Math.round(Math.max(leftHeight, rightHeight));
+  const maxPixels = 2200 * 2200;
+  if (outWidth * outHeight > maxPixels) {
+    const shrink = Math.sqrt(maxPixels / (outWidth * outHeight));
+    outWidth = Math.round(outWidth * shrink);
+    outHeight = Math.round(outHeight * shrink);
+  }
+  outWidth = Math.max(32, outWidth);
+  outHeight = Math.max(32, outHeight);
+
+  const destination = [
+    { x: 0, y: 0 },
+    { x: outWidth - 1, y: 0 },
+    { x: outWidth - 1, y: outHeight - 1 },
+    { x: 0, y: outHeight - 1 }
+  ];
+  const transform = solveHomography(destination, corners);
+
+  const sourceData = source.getContext('2d', { willReadFrequently: true })
+    .getImageData(0, 0, source.width, source.height).data;
+  const sourceWidth = source.width;
+  const sourceHeight = source.height;
+
+  const output = document.createElement('canvas');
+  output.width = outWidth;
+  output.height = outHeight;
+  const outputContext = output.getContext('2d');
+  const outputImage = outputContext.createImageData(outWidth, outHeight);
+  const outputData = outputImage.data;
+
+  for (let y = 0; y < outHeight; y++) {
+    for (let x = 0; x < outWidth; x++) {
+      const denominator = transform.h31 * x + transform.h32 * y + 1;
+      const sx = (transform.h11 * x + transform.h12 * y + transform.h13) / denominator;
+      const sy = (transform.h21 * x + transform.h22 * y + transform.h23) / denominator;
+      if (sx < 0 || sy < 0 || sx > sourceWidth - 1 || sy > sourceHeight - 1) continue;
+
+      const x0 = Math.floor(sx);
+      const y0 = Math.floor(sy);
+      const x1 = Math.min(sourceWidth - 1, x0 + 1);
+      const y1 = Math.min(sourceHeight - 1, y0 + 1);
+      const fx = sx - x0;
+      const fy = sy - y0;
+      const topLeft = (y0 * sourceWidth + x0) * 4;
+      const topRight = (y0 * sourceWidth + x1) * 4;
+      const bottomLeft = (y1 * sourceWidth + x0) * 4;
+      const bottomRight = (y1 * sourceWidth + x1) * 4;
+      const target = (y * outWidth + x) * 4;
+      for (let channel = 0; channel < 3; channel++) {
+        const top = sourceData[topLeft + channel] * (1 - fx) + sourceData[topRight + channel] * fx;
+        const bottom = sourceData[bottomLeft + channel] * (1 - fx) + sourceData[bottomRight + channel] * fx;
+        outputData[target + channel] = top * (1 - fy) + bottom * fy;
+      }
+      outputData[target + 3] = 255;
+    }
+  }
+  outputContext.putImageData(outputImage, 0, 0);
+  return output;
+}
+
+function layoutPerspectiveEditor() {
+  if (!perspectiveState) return;
+  const stage = document.getElementById('perspective-stage');
+  const image = document.getElementById('perspective-image');
+  if (!stage || !image) return;
+  const maxWidth = window.innerWidth - 32;
+  const maxHeight = window.innerHeight * 0.56;
+  const scale = Math.min(maxWidth / perspectiveState.canvas.width, maxHeight / perspectiveState.canvas.height);
+  const width = Math.round(perspectiveState.canvas.width * scale);
+  const height = Math.round(perspectiveState.canvas.height * scale);
+  stage.style.width = `${width}px`;
+  stage.style.height = `${height}px`;
+  stage.style.margin = '0 auto';
+  image.style.width = `${width}px`;
+  image.style.height = `${height}px`;
+  paintPerspectiveHandles();
+}
+
+function paintPerspectiveHandles() {
+  if (!perspectiveState) return;
+  const stage = document.getElementById('perspective-stage');
+  const polygon = document.getElementById('perspective-polygon');
+  if (polygon && stage) {
+    const width = stage.clientWidth;
+    const height = stage.clientHeight;
+    polygon.setAttribute('points', perspectiveState.corners
+      .map(corner => `${corner.x * width},${corner.y * height}`).join(' '));
+  }
+  document.querySelectorAll('#perspective-overlay .perspective-handle').forEach(handle => {
+    const corner = perspectiveState.corners[Number(handle.dataset.corner)];
+    if (!corner) return;
+    handle.style.left = `${corner.x * 100}%`;
+    handle.style.top = `${corner.y * 100}%`;
+  });
+}
+
+function openPerspectiveEditor(canvas) {
+  const overlay = document.createElement('div');
+  overlay.className = 'perspective-overlay';
+  overlay.id = 'perspective-overlay';
+  overlay.innerHTML = `
+    <div class="perspective-stage" id="perspective-stage">
+      <img id="perspective-image" src="${canvas.toDataURL('image/jpeg', 0.85)}" alt="校正预览">
+      <svg id="perspective-svg"><polygon id="perspective-polygon" fill="rgba(99,102,241,.18)" stroke="#818cf8" stroke-width="2"></polygon></svg>
+      ${[0, 1, 2, 3].map(index => `<div class="perspective-handle" data-corner="${index}"></div>`).join('')}
+    </div>
+    <p class="perspective-tip">拖动四个圆点对齐包装的四个角，只框住名称文字区域；不方便时可直接点“使用原图”</p>
+    <div class="perspective-actions">
+      <button type="button" class="ghost" onclick="cancelPerspectiveEditor()">取消</button>
+      <button type="button" class="ghost" onclick="skipPerspectiveCorrection()">使用原图</button>
+      <button type="button" class="primary" onclick="confirmPerspectiveCorrection()">完成校正</button>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  perspectiveState = {
+    canvas,
+    corners: [
+      { x: 0.08, y: 0.12 },
+      { x: 0.92, y: 0.12 },
+      { x: 0.92, y: 0.88 },
+      { x: 0.08, y: 0.88 }
+    ]
+  };
+
+  requestAnimationFrame(() => layoutPerspectiveEditor());
+
+  const stage = overlay.querySelector('#perspective-stage');
+  let dragging = -1;
+  overlay.querySelectorAll('.perspective-handle').forEach(handle => {
+    handle.addEventListener('pointerdown', event => {
+      dragging = Number(handle.dataset.corner);
+      try { handle.setPointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+      event.preventDefault();
+    });
+  });
+  stage.addEventListener('pointermove', event => {
+    if (dragging < 0 || !perspectiveState) return;
+    const rect = stage.getBoundingClientRect();
+    const x = Math.min(rect.width, Math.max(0, event.clientX - rect.left));
+    const y = Math.min(rect.height, Math.max(0, event.clientY - rect.top));
+    perspectiveState.corners[dragging] = { x: x / rect.width, y: y / rect.height };
+    paintPerspectiveHandles();
+    event.preventDefault();
+  });
+  const release = () => { dragging = -1; };
+  stage.addEventListener('pointerup', release);
+  stage.addEventListener('pointercancel', release);
+  stage.addEventListener('pointerleave', release);
+  window.addEventListener('resize', layoutPerspectiveEditor, { once: true });
+}
+
+function closePerspectiveEditor() {
+  const overlay = document.getElementById('perspective-overlay');
+  if (overlay) overlay.remove();
+  perspectiveState = null;
+}
+
+function cancelPerspectiveEditor() { closePerspectiveEditor(); }
+
+function skipPerspectiveCorrection() {
+  const state = perspectiveState;
+  if (!state) return;
+  const canvas = state.canvas;
+  closePerspectiveEditor();
+  applyProcessedPhoto(canvas);
+}
+
+function confirmPerspectiveCorrection() {
+  const state = perspectiveState;
+  if (!state) return;
+  const corners = state.corners.map(corner => ({
+    x: corner.x * state.canvas.width,
+    y: corner.y * state.canvas.height
+  }));
+  let corrected;
+  try {
+    corrected = perspectiveCorrect(state.canvas, corners);
+  } catch (error) {
+    console.error('Perspective error:', error);
+    toast('透视校正失败，已改用原图', 'warning');
+    corrected = state.canvas;
+  }
+  closePerspectiveEditor();
+  applyProcessedPhoto(corrected);
+}
+
+async function applyProcessedPhoto(canvas) {
+  pendingItemPhoto = canvas.toDataURL('image/jpeg', 0.85);
+  updateItemPhotoPreview();
+  const runId = ++ocrRunId;
+  clearOcrCandidates();
+  await recognizeItemPhoto(pendingItemPhoto, runId);
+}
+
+/* ---------- 图像预处理：灰度 → 对比度拉伸 → 去噪锐化 → Otsu 二值化 → 自动裁文字区 ---------- */
+function photoToCanvas(photo, maxSide = 1440) {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onerror = () => reject(new Error('识别图片处理失败'));
     image.onload = () => {
-      const longestSide = Math.max(image.width, image.height);
-      const scale = Math.max(0.1, Math.min(2, 1800 / longestSide));
+      const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(image.width * scale));
       canvas.height = Math.max(1, Math.round(image.height * scale));
-      const context = canvas.getContext('2d');
+      const context = canvas.getContext('2d', { willReadFrequently: true });
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = 'high';
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-      const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-      const data = pixels.data;
-      let brightnessTotal = 0;
-      const pixelCount = data.length / 4;
-      for (let index = 0; index < data.length; index += 4) {
-        const gray = Math.round(data[index] * 0.299 + data[index + 1] * 0.587 + data[index + 2] * 0.114);
-        data[index] = gray;
-        data[index + 1] = gray;
-        data[index + 2] = gray;
-        brightnessTotal += gray;
-      }
-      const meanBrightness = brightnessTotal / pixelCount;
-      const brightnessOffset = Math.max(-30, Math.min(30, 145 - meanBrightness));
-      for (let index = 0; index < data.length; index += 4) {
-        const enhanced = Math.max(0, Math.min(255, (data[index] - 128) * 1.3 + 128 + brightnessOffset));
-        data[index] = enhanced;
-        data[index + 1] = enhanced;
-        data[index + 2] = enhanced;
-      }
-      context.putImageData(pixels, 0, 0);
-      resolve(canvas.toDataURL('image/jpeg', 0.92));
+      resolve(canvas);
     };
     image.src = photo;
   });
+}
+
+function otsuThreshold(gray) {
+  const histogram = new Uint32Array(256);
+  for (let index = 0; index < gray.length; index++) histogram[gray[index]]++;
+  const total = gray.length;
+  let sum = 0;
+  for (let value = 0; value < 256; value++) sum += value * histogram[value];
+  let sumBackground = 0;
+  let weightBackground = 0;
+  let best = 0;
+  let bestVariance = -1;
+  for (let value = 0; value < 256; value++) {
+    weightBackground += histogram[value];
+    if (!weightBackground) continue;
+    const weightForeground = total - weightBackground;
+    if (!weightForeground) break;
+    sumBackground += value * histogram[value];
+    const meanBackground = sumBackground / weightBackground;
+    const meanForeground = (sum - sumBackground) / weightForeground;
+    const variance = weightBackground * weightForeground * Math.pow(meanBackground - meanForeground, 2);
+    if (variance > bestVariance) { bestVariance = variance; best = value; }
+  }
+  return best;
+}
+
+// 3x3 均值去噪（积分图 O(n)），再叠加反锐化掩模保留字形边缘
+function denoiseAndSharpen(gray, width, height) {
+  const stride = width + 1;
+  const integral = new Uint32Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let rowSum = 0;
+    for (let x = 0; x < width; x++) {
+      rowSum += gray[y * width + x];
+      integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1] + rowSum;
+    }
+  }
+  const output = new Uint8ClampedArray(gray.length);
+  for (let y = 0; y < height; y++) {
+    const y0 = Math.max(0, y - 1);
+    const y1 = Math.min(height - 1, y + 1);
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.max(0, x - 1);
+      const x1 = Math.min(width - 1, x + 1);
+      const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const sum = integral[(y1 + 1) * stride + x1 + 1] - integral[y0 * stride + x1 + 1]
+        - integral[(y1 + 1) * stride + x0] + integral[y0 * stride + x0];
+      const blurred = sum / area;
+      const value = gray[y * width + x];
+      output[y * width + x] = Math.max(0, Math.min(255, value + (value - blurred) * 0.6));
+    }
+  }
+  return output;
+}
+
+// 根据二值图的墨迹投影找文字区，仅在四周存在大片空白时裁剪
+function findTextRegion(binary, width, height) {
+  const rowInk = new Uint32Array(height);
+  const columnInk = new Uint32Array(width);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (binary[y * width + x] === 0) { rowInk[y]++; columnInk[x]++; }
+    }
+  }
+  const rowMin = Math.max(2, width * 0.012);
+  const columnMin = Math.max(2, height * 0.012);
+  let top = 0, bottom = height - 1, left = 0, right = width - 1;
+  while (top < bottom && rowInk[top] < rowMin) top++;
+  while (bottom > top && rowInk[bottom] < rowMin) bottom--;
+  while (left < right && columnInk[left] < columnMin) left++;
+  while (right > left && columnInk[right] < columnMin) right--;
+
+  const marginX = Math.round((right - left + 1) * 0.03) + 4;
+  const marginY = Math.round((bottom - top + 1) * 0.03) + 4;
+  const region = {
+    left: Math.max(0, left - marginX),
+    top: Math.max(0, top - marginY),
+    right: Math.min(width - 1, right + marginX),
+    bottom: Math.min(height - 1, bottom + marginY)
+  };
+  const regionArea = (region.right - region.left + 1) * (region.bottom - region.top + 1);
+  // 裁剪过于激进会切掉包装上下文，只在明显有大片空白时启用
+  if (regionArea < width * height * 0.35 || regionArea > width * height * 0.96) {
+    return { left: 0, top: 0, right: width - 1, bottom: height - 1 };
+  }
+  return region;
+}
+
+function grayToCanvas(gray, width, height, region) {
+  const cropWidth = region.right - region.left + 1;
+  const cropHeight = region.bottom - region.top + 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = cropWidth;
+  canvas.height = cropHeight;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const imageData = context.createImageData(cropWidth, cropHeight);
+  const data = imageData.data;
+  for (let y = 0; y < cropHeight; y++) {
+    const sourceRow = (y + region.top) * width + region.left;
+    for (let x = 0; x < cropWidth; x++) {
+      const value = gray[sourceRow + x];
+      const target = (y * cropWidth + x) * 4;
+      data[target] = value;
+      data[target + 1] = value;
+      data[target + 2] = value;
+      data[target + 3] = 255;
+    }
+  }
+  context.putImageData(imageData, 0, 0);
+  return canvas;
+}
+
+function buildOcrVariants(canvas) {
+  const width = canvas.width;
+  const height = canvas.height;
+  const pixels = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, width, height).data;
+  const total = width * height;
+  const gray = new Uint8ClampedArray(total);
+  const histogram = new Uint32Array(256);
+  for (let index = 0; index < total; index++) {
+    const offset = index * 4;
+    const value = Math.round(pixels[offset] * 0.299 + pixels[offset + 1] * 0.587 + pixels[offset + 2] * 0.114);
+    gray[index] = value;
+    histogram[value]++;
+  }
+
+  let low = 0;
+  let high = 255;
+  let accumulated = 0;
+  for (let value = 0; value < 256; value++) {
+    accumulated += histogram[value];
+    if (accumulated >= total * 0.02) { low = value; break; }
+  }
+  accumulated = 0;
+  for (let value = 255; value >= 0; value--) {
+    accumulated += histogram[value];
+    if (accumulated >= total * 0.02) { high = value; break; }
+  }
+  const range = Math.max(24, high - low);
+  for (let index = 0; index < total; index++) {
+    gray[index] = Math.max(0, Math.min(255, (gray[index] - low) * 255 / range));
+  }
+
+  const enhanced = denoiseAndSharpen(gray, width, height);
+  const threshold = otsuThreshold(enhanced);
+  const binary = new Uint8ClampedArray(total);
+  for (let index = 0; index < total; index++) {
+    binary[index] = enhanced[index] > threshold ? 255 : 0;
+  }
+  const region = findTextRegion(binary, width, height);
+  return {
+    enhanced: grayToCanvas(enhanced, width, height, region),
+    binary: grayToCanvas(binary, width, height, region),
+    region
+  };
 }
 
 async function handleItemPhoto(input) {
@@ -1163,18 +1735,17 @@ async function handleItemPhoto(input) {
     return;
   }
 
-  const runId = ++ocrRunId;
+  ocrRunId++;
   clearOcrCandidates();
-  setOcrStatus('正在处理照片…');
+  setOcrStatus('正在读取照片…');
   try {
     const photo = await compressItemPhoto(file);
-    if (runId !== ocrRunId) return;
-    pendingItemPhoto = photo;
-    updateItemPhotoPreview();
-    await recognizeItemPhoto(photo, runId);
+    const canvas = await photoToCanvas(photo, 1600);
+    openPerspectiveEditor(canvas);
+    setOcrStatus('可拖动四点校正包装边缘，再点“完成校正”开始识别');
   } catch (error) {
     console.error('Photo error:', error);
-    if (runId === ocrRunId) setOcrStatus('照片处理失败，请重新拍摄或选择其他照片');
+    setOcrStatus('照片处理失败，请重新拍摄或选择其他照片');
   }
 }
 
@@ -1194,195 +1765,167 @@ function retryItemOcr() {
   recognizeItemPhoto(pendingItemPhoto, runId);
 }
 
-function loadTesseractLibrary() {
-  if (window.Tesseract) return Promise.resolve();
-  if (ocrLibraryPromise) return ocrLibraryPromise;
+/* ==================== PP-OCRv6 文字识别引擎 ==================== */
+const PP_OCR_MODELS = { det: 'small', rec: 'small' };
+let ocrPipelinePromise = null;
 
-  const sources = [
-    'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
-    'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js'
-  ];
-  ocrLibraryPromise = new Promise((resolve, reject) => {
-    let index = 0;
-    function loadNext() {
-      if (index >= sources.length) {
-        ocrLibraryPromise = null;
-        reject(new Error('文字识别组件加载失败'));
-        return;
+function ocrProgressMessage(event) {
+  const percent = typeof event.progress === 'number' ? ` ${Math.round(event.progress * 100)}%` : '';
+  switch (event.phase) {
+    case 'manifest': return '正在获取识别模型信息…';
+    case 'cache': return '正在读取本地缓存的识别模型…';
+    case 'download': return `正在下载识别模型${percent}（首次约 30MB，之后会缓存；请保持网络畅通）`;
+    case 'integrity': return '正在校验识别模型…';
+    case 'load': return '正在加载识别模型…';
+    case 'inference': return '正在识别文字…';
+    default: return '正在准备识别模型…';
+  }
+}
+
+function getOcrPipeline() {
+  if (ocrPipelinePromise) return ocrPipelinePromise;
+  ocrPipelinePromise = (async () => {
+    const [sdk, ort] = await Promise.all([
+      import('https://cdn.jsdelivr.net/npm/web-sdk-pp-ocrv6@0.2.0/dist/index.js'),
+      import('onnxruntime-web')
+    ]);
+    try {
+      ort.env.wasm.numThreads = 1;
+      ort.env.wasm.simd = true;
+    } catch (error) { /* ignore runtime config failures */ }
+    const ocr = sdk.createOCR({
+      model: PP_OCR_MODELS,
+      backend: 'wasm',
+      execution: 'main',
+      allowFallback: false,
+      wasmPaths: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.27.0/dist/',
+      onProgress: event => {
+        if (event.phase !== 'inference') setOcrStatus(ocrProgressMessage(event));
       }
-      const script = document.createElement('script');
-      script.src = sources[index++];
-      script.onload = resolve;
-      script.onerror = () => { script.remove(); loadNext(); };
-      document.head.appendChild(script);
-    }
-    loadNext();
+    });
+    await ocr.load();
+    return ocr;
+  })().catch(error => {
+    ocrPipelinePromise = null;
+    throw error;
   });
-  return ocrLibraryPromise;
+  return ocrPipelinePromise;
 }
 
-const OCR_ORIENTATIONS = [0, 270, 90];
-
-function rotatePhoto(photo, degrees) {
-  return new Promise((resolve, reject) => {
-    if (!degrees) { resolve(photo); return; }
-    const image = new Image();
-    image.onerror = () => reject(new Error('照片旋转失败'));
-    image.onload = () => {
-      const swap = degrees === 90 || degrees === 270;
-      const canvas = document.createElement('canvas');
-      canvas.width = swap ? image.height : image.width;
-      canvas.height = swap ? image.width : image.height;
-      const context = canvas.getContext('2d');
-      context.translate(canvas.width / 2, canvas.height / 2);
-      context.rotate(degrees * Math.PI / 180);
-      context.drawImage(image, -image.width / 2, -image.height / 2);
-      resolve(canvas.toDataURL('image/jpeg', 0.92));
+function resultToLines(result) {
+  const raw = (result.lines || []).map(line => {
+    const ys = (line.polygon || []).map(point => point.y);
+    return {
+      text: (line.text || '').trim(),
+      confidence: (line.recognitionScore || 0) * 100,
+      height: ys.length ? Math.max(...ys) - Math.min(...ys) : 0
     };
-    image.src = photo;
-  });
+  }).filter(line => line.text && line.height > 0);
+  const maxHeight = raw.reduce((max, line) => Math.max(max, line.height), 0) || 1;
+  return raw.map(line => ({
+    text: line.text,
+    confidence: line.confidence,
+    heightRatio: line.height / maxHeight
+  }));
 }
 
-// 方向识别错误时会出现大量低置信度乱码，用中文置信度判断比数汉字个数可靠
-function scoreOcrLines(lines) {
+function hasChineseName(lines) {
+  return lines.some(line => /[\u4e00-\u9fff]{2}/.test(line.text));
+}
+
+function scoreOcrChinese(lines) {
   return lines.reduce((score, line) => {
-    const compact = line.text.replace(/\s+/g, '');
-    const chineseCount = (compact.match(/[\u4e00-\u9fff]/g) || []).length;
-    const confidence = line.confidence || 0;
-    if (chineseCount < 2 || confidence < 45) return score;
-    return score + chineseCount * (confidence / 100);
+    const count = (line.text.match(/[\u4e00-\u9fff]/g) || []).length;
+    if (count < 2 || line.confidence < 55) return score;
+    return score + count * Math.pow(line.confidence / 100, 2);
   }, 0);
 }
 
-function parseOcrTsv(tsv) {
-  if (!tsv) return [];
-  const rows = tsv.split(/\r?\n/);
-  const columns = (rows[0] || '').split('\t');
-  if (columns.indexOf('line_num') === -1) return [];
-  const lineIndex = columns.indexOf('line_num');
-  const textIndex = columns.indexOf('text');
-  const heightIndex = columns.indexOf('height');
-  const confidenceIndex = columns.indexOf('conf');
-  const blockIndex = columns.indexOf('block_num');
-  const paragraphIndex = columns.indexOf('par_num');
-  const lineMap = new Map();
+function rotateCanvas(source, clockwise) {
+  const canvas = document.createElement('canvas');
+  canvas.width = source.height;
+  canvas.height = source.width;
+  const context = canvas.getContext('2d');
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate(clockwise ? Math.PI / 2 : -Math.PI / 2);
+  context.drawImage(source, -source.width / 2, -source.height / 2);
+  return canvas;
+}
 
-  rows.slice(1).forEach(row => {
-    if (!row.trim()) return;
-    const cells = row.split('\t');
-    if (cells.length <= Math.max(lineIndex, textIndex, heightIndex)) return;
-    const text = (cells[textIndex] || '').trim();
-    const height = parseInt(cells[heightIndex], 10) || 0;
-    const confidence = parseFloat(cells[confidenceIndex]);
-    if (!text || !height) return;
-    const key = `${cells[blockIndex]}-${cells[paragraphIndex]}-${cells[lineIndex]}`;
-    const entry = lineMap.get(key) || { text: '', heights: [], confidences: [] };
-    entry.text += text;
-    entry.heights.push(height);
-    if (Number.isFinite(confidence) && confidence > 0) entry.confidences.push(confidence);
-    lineMap.set(key, entry);
-  });
-
-  const lines = [...lineMap.values()].map(entry => ({
-    text: entry.text,
-    height: entry.heights.reduce((sum, value) => sum + value, 0) / entry.heights.length,
-    confidence: entry.confidences.length
-      ? entry.confidences.reduce((sum, value) => sum + value, 0) / entry.confidences.length
-      : 0
-  }));
-  const maxHeight = lines.reduce((max, line) => Math.max(max, line.height), 0) || 1;
-  return lines.map(line => ({
-    text: line.text,
-    heightRatio: line.height / maxHeight,
-    confidence: line.confidence
-  }));
+async function runOcrPass(ocr, canvas, label, runId) {
+  if (runId !== ocrRunId) return null;
+  setOcrStatus(label);
+  const result = await ocr.ocr(canvas);
+  if (runId !== ocrRunId) return null;
+  return { result, lines: resultToLines(result) };
 }
 
 async function recognizeItemPhoto(photo, runId) {
-  let worker = null;
-  let passCount = 0;
   setPhotoButtonsDisabled(true);
-  setOcrStatus('正在加载中英文识别组件，首次使用需联网下载…');
+  setOcrStatus('正在准备识别…');
   try {
-    await loadTesseractLibrary();
+    const ocr = await getOcrPipeline();
     if (runId !== ocrRunId) return;
 
-    worker = await Tesseract.createWorker(['chi_sim', 'eng'], 1, {
-      logger: message => {
-        if (runId === ocrRunId && message.status === 'recognizing text') {
-          setOcrStatus(`正在识别（第 ${passCount} 轮） ${Math.round((message.progress || 0) * 100)}%…`);
+    const source = await photoToCanvas(photo, 1440);
+    if (runId !== ocrRunId) return;
+    setOcrStatus('正在预处理图像（灰度、对比度、去噪、二值化、裁文字区）…');
+    let variants = buildOcrVariants(source);
+    if (runId !== ocrRunId) return;
+
+    let chosenCanvas = source;
+    let enhancedPass = await runOcrPass(ocr, variants.enhanced, '正在识别名称文字（增强图）…', runId);
+    if (!enhancedPass) return;
+
+    // 横拍或倒置时，PP-OCR 会读成一堆碎片；仅在首轮失败时尝试旋转 90°/270°
+    if (!hasChineseName(enhancedPass.lines) || enhancedPass.lines.length < 2) {
+      let bestScore = scoreOcrChinese(enhancedPass.lines);
+      for (const clockwise of [true, false]) {
+        const rotated = rotateCanvas(source, clockwise);
+        const rotatedVariants = buildOcrVariants(rotated);
+        const rotatedPass = await runOcrPass(ocr, rotatedVariants.enhanced, '正在尝试校正拍摄方向…', runId);
+        if (!rotatedPass) return;
+        const score = scoreOcrChinese(rotatedPass.lines);
+        if (score > bestScore) {
+          bestScore = score;
+          enhancedPass = rotatedPass;
+          variants = rotatedVariants;
+          chosenCanvas = rotated;
         }
       }
-    });
-    if (runId !== ocrRunId) return;
-
-    const runPass = async (image, psm, label) => {
-      passCount++;
-      setOcrStatus(`${label}（第 ${passCount} 轮）…`);
-      await worker.setParameters({
-        tessedit_pageseg_mode: psm,
-        preserve_interword_spaces: '1',
-        user_defined_dpi: '300'
-      });
-      const result = await worker.recognize(image, {}, { tsv: true });
-      const plainText = (result.data && result.data.text) || '';
-      const fallbackConfidence = Number(result.data && result.data.confidence) || 0;
-      let lines = parseOcrTsv(result.data && result.data.tsv);
-      if (!lines.length && plainText.trim()) {
-        // 个别环境拿不到逐行置信度，用整体置信度兜底，避免读到字却给不出候选
-        lines = plainText.split(/\r?\n/)
-          .filter(text => text.trim())
-          .map(text => ({ text, heightRatio: 0.5, confidence: fallbackConfidence }));
-      }
-      const text = lines.length ? lines.map(line => line.text).join('\n') : plainText;
-      return { lines, text, score: scoreOcrLines(lines) };
-    };
-
-    // 用原图判断拍摄方向：包装被横拍时，正确方向的中文置信度通常在 80 以上，错误方向只有 20 左右
-    const passes = [];
-    let best = null;
-    for (const degrees of OCR_ORIENTATIONS) {
-      const oriented = await rotatePhoto(photo, degrees);
-      if (runId !== ocrRunId) return;
-      const pass = await runPass(oriented, '11', `正在判断拍摄方向 ${degrees}°`);
-      if (runId !== ocrRunId) return;
-      passes.push(pass);
-      if (!best || pass.score > best.score) best = { score: pass.score, degrees };
-      if (best.score >= 6) break;
     }
 
-    // 增强图和原始图各补一轮整块版面识别：大字用原图更准，暗淡照片靠增强图
-    const detailImages = [
-      { image: await rotatePhoto(await prepareOcrImage(photo), best.degrees), label: '正在补充识别标题文字（增强）' },
-      { image: await rotatePhoto(photo, best.degrees), label: '正在补充识别标题文字（原图）' }
-    ];
-    if (runId !== ocrRunId) return;
-    for (const detail of detailImages) {
-      const pass = await runPass(detail.image, '6', detail.label);
-      if (runId !== ocrRunId) return;
-      pass.isDetail = true;
-      passes.push(pass);
+    const passes = [enhancedPass];
+    // 增强图没有可靠中文时才补跑二值化图，避免每次都做两轮拖慢速度
+    if (!hasChineseName(enhancedPass.lines) || enhancedPass.lines.length < 2) {
+      const binaryPass = await runOcrPass(ocr, variants.binary, '正在识别名称文字（二值化补识别）…', runId);
+      if (!binaryPass) return;
+      passes.push(binaryPass);
+    }
+
+    // 旋转后识别更准时，把校正方向后的照片也保存下来，预览才不会歪着
+    if (chosenCanvas !== source) {
+      pendingItemPhoto = chosenCanvas.toDataURL('image/jpeg', 0.85);
+      updateItemPhotoPreview();
     }
 
     const toCandidates = items => extractItemNameCandidates(items, 4)
       .filter(name => (name.match(/[\u4e00-\u9fff]/g) || []).length >= 2);
-    const confidentLines = [];
-    passes.forEach(pass => pass.lines.forEach(line => {
-      if ((line.confidence || 0) >= 65) confidentLines.push(line);
-    }));
+
+    const allLines = passes.flatMap(pass => pass.lines);
+    const confidentLines = allLines.filter(line => line.confidence >= 60);
     pendingNameCandidates = toCandidates(confidentLines);
     let candidatesConfident = true;
     if (!pendingNameCandidates.length) {
-      // 置信度偏低时退回正确方向那两轮的全文，只要含中文就作为候选
       candidatesConfident = false;
-      const detailLines = [];
-      passes.filter(pass => pass.isDetail).forEach(pass => pass.lines.forEach(line => detailLines.push(line)));
-      pendingNameCandidates = toCandidates(detailLines);
+      pendingNameCandidates = toCandidates(allLines);
     }
+
     selectedNameCandidate = 0;
-    lastOcrTexts = passes.filter(pass => pass.text.trim()).map(pass => pass.text);
+    lastOcrTexts = passes.map(pass => (pass.result.lines || []).map(line => line.text).join('\n')).filter(text => text.trim());
     renderOcrRaw();
     renderOcrCandidates();
+
     if (pendingNameCandidates.length && candidatesConfident) {
       const form = document.getElementById('item-form');
       if (form) form.elements.name.value = pendingNameCandidates[0];
@@ -1391,19 +1934,16 @@ async function recognizeItemPhoto(photo, runId) {
         : `已识别为“${pendingNameCandidates[0]}”，请核对后保存`);
       toast('物品名称已自动填入，请核对', 'success');
     } else if (pendingNameCandidates.length) {
-      // 置信度不足时不自动填入，只列候选，避免把宣传语当名称
       setOcrStatus('识别结果不太确定，请点下方候选，或用“语音”说出名称');
     } else {
-      // 只认出英文或低可信字符时不自动填入，避免出现一串英文字母
       setOcrStatus('这张照片没认出可靠的中文名称，建议点“语音”说出名称，或点下方常用名称填入');
     }
   } catch (error) {
     console.error('OCR error:', error);
     if (runId === ocrRunId) {
-      setOcrStatus('文字识别失败，请保持网络畅通后点“重新识别名称”，或手动填写');
+      setOcrStatus('文字识别失败：请检查网络后点“重新识别名称”（首次需下载约 30MB 模型），或手动填写');
     }
   } finally {
-    if (worker) await worker.terminate().catch(() => {});
     if (runId === ocrRunId) {
       setPhotoButtonsDisabled(false);
       updateItemPhotoPreview();
@@ -1859,6 +2399,13 @@ function deleteLocConfirm(id) {
 function closeModal() {
   ocrRunId++;
   stopVoiceInput();
+  stopCameraStream();
+  ['perspective-overlay', 'quality-overlay'].forEach(id => {
+    const overlay = document.getElementById(id);
+    if (overlay) overlay.remove();
+  });
+  perspectiveState = null;
+  qualityCanvas = null;
   pendingItemPhoto = '';
   pendingNameCandidates = [];
   selectedNameCandidate = 0;
