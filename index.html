@@ -125,10 +125,11 @@ body{
 /* Stat Cards */
 .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px;}
 .stat-card{
-  background:var(--card);border-radius:var(--radius);
+  background:var(--card);border-radius:var(--radius);border:0;
   box-shadow:var(--shadow);padding:14px 8px;text-align:center;
-  position:relative;overflow:hidden;
+  position:relative;overflow:hidden;width:100%;font:inherit;cursor:pointer;
 }
+.stat-card:active{transform:scale(.98);background:#f9fafb;}
 .stat-card .num{font-size:26px;font-weight:800;}
 .stat-card .lbl{font-size:11px;color:var(--text-secondary);margin-top:2px;}
 .stat-card.total .num{color:var(--primary);}
@@ -252,8 +253,24 @@ select.form-control{appearance:none;-webkit-appearance:none;
 .input-prefix{display:flex;align-items:center;gap:4px;}
 .input-prefix .form-control{flex:1;}
 .input-suffix{font-size:13px;color:var(--text-secondary);white-space:nowrap;}
-.date-selects{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:7px;}
-.date-selects .form-control{padding-left:9px;padding-right:25px;background-position:right 7px center;font-size:14px;}
+/* 可展开的年月日滚轮选择器 */
+.date-wheel{position:relative;}
+.date-wheel-display{width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text-light);font-size:14px;text-align:left;}
+.date-wheel.has-value .date-wheel-display{color:var(--text);}
+.date-wheel-arrow{font-size:12px;color:var(--text-secondary);}
+.date-wheel.open .date-wheel-arrow{transform:rotate(180deg);}
+.date-wheel-panel{display:none;margin-top:6px;padding:10px;background:#f9fafb;border:1px solid var(--border);border-radius:12px;}
+.date-wheel.open .date-wheel-panel{display:block;animation:fadeIn .18s;}
+.date-wheel-columns{position:relative;display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:5px;height:180px;}
+.date-wheel-viewport{position:relative;min-width:0;}
+.date-wheel-column{height:180px;overflow-y:auto;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;padding:72px 0;scrollbar-width:none;}
+.date-wheel-column::-webkit-scrollbar{display:none;}
+.date-wheel-option{display:block;width:100%;height:36px;line-height:36px;padding:0;border:0;background:transparent;color:var(--text-secondary);font-size:15px;scroll-snap-align:center;white-space:nowrap;}
+.date-wheel-option.selected{color:var(--primary-dark);font-weight:700;}
+.date-wheel-highlight{position:absolute;left:0;right:0;top:72px;height:36px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:rgba(99,102,241,.06);pointer-events:none;border-radius:6px;}
+.date-wheel-actions{display:flex;justify-content:space-between;margin-top:8px;}
+.date-wheel-actions button{border:0;background:none;padding:6px 12px;color:var(--text-secondary);font-size:14px;}
+.date-wheel-actions .confirm{color:var(--primary);font-weight:700;}
 .photo-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .photo-btn{
   border:1.5px dashed var(--primary-light);border-radius:10px;background:#eef2ff;color:var(--primary-dark);
@@ -367,6 +384,26 @@ select.form-control{appearance:none;-webkit-appearance:none;
   padding:3px 10px;border-radius:20px;font-weight:600;
 }
 
+.location-group{margin-bottom:10px;}
+.location-header{margin-bottom:0;position:relative;z-index:1;}
+.location-header .list-item-info{min-width:0;}
+.location-items{padding:8px 0 0 10px;}
+.location-items .item-card:last-child{margin-bottom:0;}
+.location-empty{padding:16px;text-align:center;color:var(--text-light);font-size:13px;background:var(--card);border-radius:var(--radius);}
+.item-detail-photo{display:block;width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:#f3f4f6;margin-bottom:14px;}
+.item-detail-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;}
+.item-detail-title h3{font-size:19px;word-break:break-word;}
+.item-detail-grid{display:grid;grid-template-columns:80px 1fr;gap:10px 12px;padding:14px;background:#f9fafb;border-radius:12px;font-size:14px;}
+.item-detail-grid span{color:var(--text-secondary);}
+.item-detail-grid strong{font-weight:600;word-break:break-word;}
+.reminder-toast{pointer-events:auto;background:#fff;color:var(--text);border-radius:14px;box-shadow:var(--shadow-lg);padding:12px;margin-bottom:8px;border-left:4px solid var(--warning);}
+.reminder-toast-header{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;}
+.reminder-toast-header button{border:0;background:none;color:var(--text-light);font-size:17px;padding:0 4px;}
+.reminder-toast-tip{font-size:12px;color:var(--text-secondary);margin:3px 0 8px;}
+.reminder-toast-items{max-height:42vh;overflow-y:auto;}
+.reminder-toast-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;border:0;border-top:1px solid var(--border);background:none;padding:9px 2px;text-align:left;font-size:13px;color:var(--text);}
+.reminder-toast-item>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
 /* Settings */
 .setting-item{
   background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);
@@ -459,7 +496,9 @@ let editingCatId = null;
 let editingLocId = null;
 let searchQuery = '';
 let filterCatId = 'all';
+let filterStatus = 'all';
 let collapsedCats = {};
+let expandedLocations = {};
 let reminderInterval = null;
 let pendingItemPhoto = '';
 let pendingNameCandidates = [];
@@ -626,14 +665,14 @@ function renderHome() {
 
   let html = `
     <div class="stat-grid">
-      <div class="stat-card total"><div class="num">${items.length}</div><div class="lbl">总物品</div></div>
-      <div class="stat-card expiring"><div class="num">${expiring}</div><div class="lbl">即将过期</div></div>
-      <div class="stat-card expired"><div class="num">${expired}</div><div class="lbl">已过期</div></div>
+      <button type="button" class="stat-card total" onclick="filterByStatus('all')" aria-label="查看全部物品"><div class="num">${items.length}</div><div class="lbl">总物品</div></button>
+      <button type="button" class="stat-card expiring" onclick="filterByStatus('expiring')" aria-label="查看即将过期物品"><div class="num">${expiring}</div><div class="lbl">即将过期</div></button>
+      <button type="button" class="stat-card expired" onclick="filterByStatus('expired')" aria-label="查看已过期物品"><div class="num">${expired}</div><div class="lbl">已过期</div></button>
     </div>`;
 
   if (alertItems.length > 0) {
     html += `
-      <div class="reminder-banner" onclick="switchScreen('items')">
+      <div class="reminder-banner" onclick="filterByStatus('alerts')">
         <div class="icon">${expired > 0 ? '⚠️' : '⏰'}</div>
         <div class="text">
           <strong>${expired > 0 ? `${expired}件已过期，` : ''}${expiring}件即将到期</strong>
@@ -671,7 +710,7 @@ function renderHome() {
       html += renderItemCard(item, false);
     });
     if (alertItems.length > 10) {
-      html += `<div style="text-align:center;padding:8px;"><button class="btn btn-outline" style="width:auto;padding:8px 24px;" onclick="switchScreen('items')">查看全部</button></div>`;
+      html += `<div style="text-align:center;padding:8px;"><button class="btn btn-outline" style="width:auto;padding:8px 24px;" onclick="filterByStatus('alerts')">查看全部</button></div>`;
     }
   }
 
@@ -689,9 +728,17 @@ function renderHome() {
 function bindHomeEvents() {}
 
 function filterByCategory(catId) {
-  switchScreen('items');
   filterCatId = catId;
-  setTimeout(() => render(), 50);
+  filterStatus = 'all';
+  searchQuery = '';
+  switchScreen('items');
+}
+
+function filterByStatus(status) {
+  filterStatus = status;
+  filterCatId = 'all';
+  searchQuery = '';
+  switchScreen('items');
 }
 
 /* ----- 物品列表 ----- */
@@ -708,10 +755,21 @@ function renderItems() {
     const count = state.items.filter(i => i.categoryId === cat.id).length;
     html += `<button class="chip ${filterCatId === cat.id ? 'active' : ''}" onclick="setFilter('${cat.id}')">${escapeHtml(cat.name)}(${count})</button>`;
   });
-  html += `</div>`;
+  html += `</div>
+    <div class="filter-chips" aria-label="按状态筛选">
+      <button class="chip ${filterStatus === 'all' ? 'active' : ''}" onclick="setStatusFilter('all')">全部状态</button>
+      <button class="chip ${filterStatus === 'alerts' ? 'active' : ''}" onclick="setStatusFilter('alerts')">需关注</button>
+      <button class="chip ${filterStatus === 'expiring' ? 'active' : ''}" onclick="setStatusFilter('expiring')">即将过期</button>
+      <button class="chip ${filterStatus === 'expired' ? 'active' : ''}" onclick="setStatusFilter('expired')">已过期</button>
+    </div>`;
 
   let items = state.items;
   if (filterCatId !== 'all') items = items.filter(i => i.categoryId === filterCatId);
+  if (filterStatus === 'alerts') {
+    items = items.filter(i => ['expired', 'expiring'].includes(getItemStatus(i).level));
+  } else if (filterStatus !== 'all') {
+    items = items.filter(i => getItemStatus(i).level === filterStatus);
+  }
   if (searchQuery) {
     const q = searchQuery.toLowerCase();
     items = items.filter(i =>
@@ -724,7 +782,7 @@ function renderItems() {
     html += `
       <div class="empty-state">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <p>${searchQuery || filterCatId !== 'all' ? '没有找到匹配的物品' : '还没有物品，点击下方 + 添加'}</p>
+        <p>${searchQuery || filterCatId !== 'all' || filterStatus !== 'all' ? '没有找到匹配的物品' : '还没有物品，点击下方 + 添加'}</p>
       </div>`;
     return html;
   }
@@ -777,7 +835,7 @@ function renderItemCard(item, showActions) {
   const loc = getLocation(item.locationId);
 
   let html = `
-    <div class="item-card status-${status.class}">
+    <div class="item-card status-${status.class}" onclick="openItemDetail('${item.id}')" style="cursor:pointer;">
       ${item.photo ? `<img class="item-photo-thumb" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}">` : ''}
       <div class="item-info">
         <div class="item-name">
@@ -825,6 +883,11 @@ function onSearch(val) {
 
 function setFilter(catId) {
   filterCatId = catId;
+  render();
+}
+
+function setStatusFilter(status) {
+  filterStatus = status;
   render();
 }
 
@@ -889,21 +952,32 @@ function renderLocations() {
   }
 
   state.locations.forEach(loc => {
-    const count = state.items.filter(i => i.locationId === loc.id).length;
+    const locItems = state.items.filter(i => i.locationId === loc.id).sort((a, b) => {
+      const da = a.expirationDate ? daysUntil(a.expirationDate) : 99999;
+      const db = b.expirationDate ? daysUntil(b.expirationDate) : 99999;
+      return da - db;
+    });
+    const isExpanded = !!expandedLocations[loc.id];
     html += `
-      <div class="list-item">
-        <div style="font-size:20px;">📍</div>
-        <div class="list-item-info">
-          <div class="name">${escapeHtml(loc.name)}</div>
-          <div class="sub">${count} 件物品</div>
+      <div class="location-group">
+        <div class="list-item location-header" onclick="toggleLocationCollapse('${loc.id}')" style="cursor:pointer;">
+          <div style="font-size:20px;">📍</div>
+          <div class="list-item-info">
+            <div class="name">${escapeHtml(loc.name)}</div>
+            <div class="sub">${locItems.length} 件物品 · 点击${isExpanded ? '收起' : '展开'}</div>
+          </div>
+          <svg class="collapse-icon ${isExpanded ? '' : 'collapsed'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M6 9l6 6 6-6"/></svg>
+          <div class="item-actions">
+            <button class="icon-btn" onclick="event.stopPropagation();openLocModal('${loc.id}')" title="编辑">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            </button>
+            <button class="icon-btn" onclick="event.stopPropagation();deleteLocConfirm('${loc.id}')" title="删除">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </button>
+          </div>
         </div>
-        <div class="item-actions">
-          <button class="icon-btn" onclick="openLocModal('${loc.id}')" title="编辑">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-          </button>
-          <button class="icon-btn" onclick="deleteLocConfirm('${loc.id}')" title="删除">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+        <div class="location-items" style="${isExpanded ? '' : 'display:none;'}">
+          ${locItems.length ? locItems.map(item => renderItemCard(item, true)).join('') : '<div class="location-empty">这个位置还没有物品</div>'}
         </div>
       </div>`;
   });
@@ -911,68 +985,240 @@ function renderLocations() {
   return html;
 }
 
-/* ==================== 日期下拉选择 ==================== */
+function toggleLocationCollapse(locId) {
+  expandedLocations[locId] = !expandedLocations[locId];
+  const content = document.getElementById('content');
+  const scrollTop = content.scrollTop;
+  content.innerHTML = renderLocations();
+  content.scrollTop = scrollTop;
+}
+
+function openItemDetail(id) {
+  const item = state.items.find(entry => entry.id === id);
+  if (!item) {
+    toast('没有找到该物品，可能已被删除', 'warning');
+    return;
+  }
+  const status = getItemStatus(item);
+  const category = getCategory(item.categoryId);
+  const location = getLocation(item.locationId);
+  const modal = `
+    <div class="modal">
+      <div class="modal-header">
+        <h2>物品详情</h2>
+        <button class="modal-close" onclick="closeModal()">✕</button>
+      </div>
+      ${item.photo ? `<img class="item-detail-photo" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}">` : ''}
+      <div class="item-detail-title">
+        <h3>${escapeHtml(item.name)}</h3>
+        <span class="item-badge ${status.badgeClass}">${status.label}</span>
+      </div>
+      <div class="item-detail-grid">
+        <span>分类</span><strong>${escapeHtml(category.name)}</strong>
+        <span>数量</span><strong>${item.quantity ?? 1}${item.unit ? escapeHtml(item.unit) : ''}</strong>
+        <span>放置位置</span><strong>${escapeHtml(location.name)}</strong>
+        <span>生产日期</span><strong>${item.productionDate ? formatDate(item.productionDate) : '未填写'}</strong>
+        <span>保质期至</span><strong>${item.expirationDate ? formatDate(item.expirationDate) : '无保质期'}</strong>
+        <span>备注</span><strong>${item.notes ? escapeHtml(item.notes) : '无'}</strong>
+      </div>
+      <div class="btn-row" style="margin-top:18px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal()">关闭</button>
+        <button type="button" class="btn btn-primary" onclick="editItemFromDetail('${item.id}')">编辑物品</button>
+      </div>
+    </div>`;
+  document.getElementById('modal-overlay').innerHTML = modal;
+  document.getElementById('modal-overlay').classList.add('show');
+}
+
+function editItemFromDetail(id) {
+  closeModal();
+  openItemModal(id);
+}
+
+/* ==================== 日期滚动选择 ==================== */
+const DATE_WHEEL_ITEM_HEIGHT = 36;
+
+function getDateWheelYears(field, selectedYear) {
+  const currentYear = new Date().getFullYear();
+  const minYear = field === 'productionDate' ? currentYear - 2 : currentYear - 1;
+  const maxYear = field === 'productionDate' ? currentYear : currentYear + 5;
+  const years = [];
+  for (let year = maxYear; year >= minYear; year--) years.push(year);
+  // 编辑旧数据时保留原年份，避免打开表单后意外改变已有日期
+  if (selectedYear && !years.includes(selectedYear)) years.push(selectedYear);
+  return years.sort((a, b) => b - a);
+}
+
+function getDateWheelParts(value, field) {
+  const today = new Date();
+  const parts = (value || '').split('-').map(Number);
+  return {
+    year: parts[0] || today.getFullYear(),
+    month: parts[1] || today.getMonth() + 1,
+    day: parts[2] || today.getDate(),
+    years: getDateWheelYears(field, parts[0] || 0)
+  };
+}
+
+function renderDateWheelOptions(field, part, parts) {
+  let values;
+  let suffix;
+  if (part === 'year') {
+    values = parts.years;
+    suffix = '年';
+  } else if (part === 'month') {
+    values = Array.from({ length: 12 }, (_, index) => index + 1);
+    suffix = '月';
+  } else {
+    const dayCount = new Date(parts.year, parts.month, 0).getDate();
+    values = Array.from({ length: dayCount }, (_, index) => index + 1);
+    suffix = '日';
+  }
+  return values.map(value => `
+    <button type="button" class="date-wheel-option ${parts[part] === value ? 'selected' : ''}" data-value="${value}" onclick="selectDateWheelValue('${field}', '${part}', this)">${value}${suffix}</button>`).join('');
+}
+
+function getDateWheelDisplay(field, value) {
+  if (!value) return field === 'productionDate' ? '选择生产日期' : '选择保质期日期';
+  const [year, month, day] = value.split('-').map(Number);
+  return `${year}年${month}月${day}日`;
+}
+
 function renderDateSelector(field, value) {
-  const parts = (value || '').split('-');
-  const selectedYear = parts[0] ? parseInt(parts[0], 10) : 0;
-  const selectedMonth = parts[1] ? parseInt(parts[1], 10) : 0;
-  const selectedDay = parts[2] ? parseInt(parts[2], 10) : 0;
-  let minYear = field === 'productionDate' ? 2024 : 2026;
-  let maxYear = field === 'productionDate' ? 2040 : 2045;
-  if (selectedYear) {
-    minYear = Math.min(minYear, selectedYear);
-    maxYear = Math.max(maxYear, selectedYear);
-  }
-
-  let yearOptions = '<option value="">年份</option>';
-  for (let year = maxYear; year >= minYear; year--) {
-    yearOptions += `<option value="${year}" ${year === selectedYear ? 'selected' : ''}>${year}年</option>`;
-  }
-  let monthOptions = '<option value="">月份</option>';
-  for (let month = 1; month <= 12; month++) {
-    monthOptions += `<option value="${month}" ${month === selectedMonth ? 'selected' : ''}>${month}月</option>`;
-  }
-  const dayCount = selectedYear && selectedMonth ? new Date(selectedYear, selectedMonth, 0).getDate() : 31;
-  let dayOptions = '<option value="">日期</option>';
-  for (let day = 1; day <= dayCount; day++) {
-    dayOptions += `<option value="${day}" ${day === selectedDay ? 'selected' : ''}>${day}日</option>`;
-  }
-
-  return `<div class="date-selects" data-date-field="${field}">
+  const parts = getDateWheelParts(value, field);
+  return `<div class="date-wheel${value ? ' has-value' : ''}" data-date-field="${field}" data-year="${parts.year}" data-month="${parts.month}" data-day="${parts.day}">
     <input type="hidden" name="${field}" value="${value || ''}">
-    <select class="form-control" data-part="year" aria-label="年份" onchange="updateDateSelector('${field}')">${yearOptions}</select>
-    <select class="form-control" data-part="month" aria-label="月份" onchange="updateDateSelector('${field}')">${monthOptions}</select>
-    <select class="form-control" data-part="day" aria-label="日期" onchange="updateDateSelector('${field}')">${dayOptions}</select>
+    <button type="button" class="date-wheel-display" onclick="toggleDateWheel('${field}', event)" aria-label="${field === 'productionDate' ? '生产日期' : '保质期至'}">
+      <span data-date-display>${getDateWheelDisplay(field, value)}</span><span class="date-wheel-arrow">▾</span>
+    </button>
+    <div class="date-wheel-panel">
+      <div class="date-wheel-columns">
+        ${['year', 'month', 'day'].map(part => `
+          <div class="date-wheel-viewport">
+            <div class="date-wheel-column" data-part="${part}" onscroll="onDateWheelScroll('${field}', '${part}', this)">${renderDateWheelOptions(field, part, parts)}</div>
+          </div>`).join('')}
+        <div class="date-wheel-highlight"></div>
+      </div>
+      <div class="date-wheel-actions">
+        <button type="button" onclick="clearDateWheel('${field}')">清除</button>
+        <button type="button" class="confirm" onclick="confirmDateWheel('${field}')">确定</button>
+      </div>
+    </div>
   </div>`;
 }
 
-function updateDateSelector(field) {
-  const wrapper = document.querySelector(`[data-date-field="${field}"]`);
-  if (!wrapper) return;
-  const year = wrapper.querySelector('[data-part="year"]').value;
-  const month = wrapper.querySelector('[data-part="month"]').value;
-  const daySelect = wrapper.querySelector('[data-part="day"]');
-  const previousDay = parseInt(daySelect.value, 10) || 0;
-  const dayCount = year && month ? new Date(Number(year), Number(month), 0).getDate() : 31;
-
-  let dayOptions = '<option value="">日期</option>';
-  for (let day = 1; day <= dayCount; day++) {
-    dayOptions += `<option value="${day}">${day}日</option>`;
-  }
-  daySelect.innerHTML = dayOptions;
-  if (previousDay) daySelect.value = String(Math.min(previousDay, dayCount));
-
-  const day = daySelect.value;
-  wrapper.querySelector('input[type="hidden"]').value = year && month && day
-    ? `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-    : '';
+function getDateWheelState(wrapper) {
+  const field = wrapper.dataset.dateField;
+  return {
+    year: Number(wrapper.dataset.year),
+    month: Number(wrapper.dataset.month),
+    day: Number(wrapper.dataset.day),
+    years: getDateWheelYears(field, Number(wrapper.dataset.year))
+  };
 }
 
-function hasPartialDate(field) {
+function positionDateWheelColumn(column) {
+  const selected = column.querySelector('.date-wheel-option.selected');
+  const options = [...column.querySelectorAll('.date-wheel-option')];
+  const index = Math.max(0, options.indexOf(selected));
+  column.scrollTop = index * DATE_WHEEL_ITEM_HEIGHT;
+}
+
+function initDateWheel(wrapper) {
+  if (!wrapper) return;
+  const field = wrapper.dataset.dateField;
+  const parts = getDateWheelState(wrapper);
+  wrapper.querySelectorAll('.date-wheel-column').forEach(column => {
+    const part = column.dataset.part;
+    column.innerHTML = renderDateWheelOptions(field, part, parts);
+    positionDateWheelColumn(column);
+  });
+}
+
+function initDateWheelSelectors() {
+  document.querySelectorAll('.date-wheel').forEach(initDateWheel);
+}
+
+function toggleDateWheel(field, event) {
+  if (event) event.stopPropagation();
   const wrapper = document.querySelector(`[data-date-field="${field}"]`);
-  if (!wrapper) return false;
-  const parts = [...wrapper.querySelectorAll('select')].map(select => select.value);
-  return parts.some(Boolean) && !wrapper.querySelector('input[type="hidden"]').value;
+  if (!wrapper) return;
+  const willOpen = !wrapper.classList.contains('open');
+  document.querySelectorAll('.date-wheel.open').forEach(picker => picker.classList.remove('open'));
+  if (willOpen) {
+    initDateWheel(wrapper);
+    wrapper.classList.add('open');
+  }
+}
+
+function setDateWheelPart(wrapper, part, value) {
+  wrapper.dataset[part] = String(value);
+  const column = wrapper.querySelector(`.date-wheel-column[data-part="${part}"]`);
+  if (column) {
+    column.querySelectorAll('.date-wheel-option').forEach(option => {
+      option.classList.toggle('selected', Number(option.dataset.value) === value);
+    });
+  }
+
+  if (part === 'year' || part === 'month') {
+    const parts = getDateWheelState(wrapper);
+    const dayCount = new Date(parts.year, parts.month, 0).getDate();
+    parts.day = Math.min(parts.day, dayCount);
+    wrapper.dataset.day = String(parts.day);
+    const dayColumn = wrapper.querySelector('.date-wheel-column[data-part="day"]');
+    if (dayColumn) {
+      dayColumn.innerHTML = renderDateWheelOptions(wrapper.dataset.dateField, 'day', parts);
+      positionDateWheelColumn(dayColumn);
+    }
+  }
+}
+
+function selectDateWheelValue(field, part, button) {
+  const wrapper = document.querySelector(`[data-date-field="${field}"]`);
+  if (!wrapper) return;
+  const column = button.closest('.date-wheel-column');
+  const options = [...column.querySelectorAll('.date-wheel-option')];
+  const index = options.indexOf(button);
+  column.scrollTo({ top: index * DATE_WHEEL_ITEM_HEIGHT, behavior: 'smooth' });
+  setDateWheelPart(wrapper, part, Number(button.dataset.value));
+}
+
+function onDateWheelScroll(field, part, column) {
+  clearTimeout(column._scrollTimer);
+  column._scrollTimer = setTimeout(() => {
+    const options = [...column.querySelectorAll('.date-wheel-option')];
+    if (!options.length) return;
+    const index = Math.max(0, Math.min(options.length - 1, Math.round(column.scrollTop / DATE_WHEEL_ITEM_HEIGHT)));
+    const wrapper = column.closest('.date-wheel');
+    column.scrollTop = index * DATE_WHEEL_ITEM_HEIGHT;
+    setDateWheelPart(wrapper, part, Number(options[index].dataset.value));
+  }, 90);
+}
+
+function confirmDateWheel(field) {
+  const wrapper = document.querySelector(`[data-date-field="${field}"]`);
+  if (!wrapper) return;
+  const year = Number(wrapper.dataset.year);
+  const month = Number(wrapper.dataset.month);
+  const day = Number(wrapper.dataset.day);
+  const value = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  wrapper.querySelector('input[type="hidden"]').value = value;
+  wrapper.querySelector('[data-date-display]').textContent = getDateWheelDisplay(field, value);
+  wrapper.classList.add('has-value');
+  wrapper.classList.remove('open');
+}
+
+function clearDateWheel(field) {
+  const wrapper = document.querySelector(`[data-date-field="${field}"]`);
+  if (!wrapper) return;
+  const today = new Date();
+  wrapper.dataset.year = String(today.getFullYear());
+  wrapper.dataset.month = String(today.getMonth() + 1);
+  wrapper.dataset.day = String(today.getDate());
+  wrapper.querySelector('input[type="hidden"]').value = '';
+  wrapper.querySelector('[data-date-display]').textContent = getDateWheelDisplay(field, '');
+  wrapper.classList.remove('has-value', 'open');
+  initDateWheel(wrapper);
 }
 
 /* ==================== 物品CRUD ==================== */
@@ -1068,6 +1314,7 @@ function openItemModal(id) {
 
   document.getElementById('modal-overlay').innerHTML = modal;
   document.getElementById('modal-overlay').classList.add('show');
+  initDateWheelSelectors();
 
   // Set reminder hint
   const catSelect = document.querySelector('#item-form select[name="categoryId"]');
@@ -2178,8 +2425,6 @@ function saveItem(e) {
 
   if (!data.categoryId) { toast('请选择分类', 'error'); return; }
   if (!data.locationId) { toast('请选择放置位置', 'error'); return; }
-  if (hasPartialDate('productionDate')) { toast('请完整选择生产日期的年、月、日', 'error'); return; }
-  if (hasPartialDate('expirationDate')) { toast('请完整选择保质期的年、月、日', 'error'); return; }
   if (data.productionDate && data.productionDate > formatDate(new Date())) {
     toast('生产日期不能晚于今天', 'error'); return;
   }
@@ -2607,6 +2852,71 @@ function testReminderSound() {
   toast('正在播放提醒音...', 'success');
 }
 
+function showReminderToast(alerts) {
+  const previous = document.getElementById('reminder-toast');
+  if (previous) previous.remove();
+  const expiredCount = alerts.filter(alert => alert.status.level === 'expired').length;
+  const toastElement = document.createElement('div');
+  toastElement.id = 'reminder-toast';
+  toastElement.className = 'reminder-toast';
+  toastElement.innerHTML = `
+    <div class="reminder-toast-header">
+      <strong>${expiredCount ? `${expiredCount} 件已过期` : ''}${expiredCount && expiredCount < alerts.length ? '，' : ''}${alerts.length - expiredCount ? `${alerts.length - expiredCount} 件即将到期` : ''}</strong>
+      <button type="button" onclick="document.getElementById('reminder-toast').remove()" aria-label="关闭提醒">✕</button>
+    </div>
+    <div class="reminder-toast-tip">点击物品可直接查看详情</div>
+    <div class="reminder-toast-items">
+      ${alerts.map(alert => `
+        <button type="button" class="reminder-toast-item" onclick="openReminderItem('${alert.item.id}')">
+          <span>${escapeHtml(alert.item.name)}</span>
+          <span class="item-badge ${alert.status.badgeClass}">${alert.status.label}</span>
+        </button>`).join('')}
+    </div>`;
+  document.getElementById('toast-container').appendChild(toastElement);
+  setTimeout(() => toastElement.remove(), 12000);
+}
+
+function openReminderItem(itemId) {
+  const reminder = document.getElementById('reminder-toast');
+  if (reminder) reminder.remove();
+  openItemDetail(itemId);
+}
+
+async function showItemNotification(alert) {
+  const { item, status } = alert;
+  const title = `${status.level === 'expired' ? '⚠️ 已过期' : '⏰ 即将到期'}：${item.name}`;
+  const options = {
+    body: `${status.label}，点击查看该物品`,
+    icon: './icon-192.png',
+    badge: './icon-96.png',
+    tag: `stockpile-${item.id}`,
+    data: { itemId: item.id }
+  };
+
+  if ('serviceWorker' in navigator) {
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration) {
+        await registration.showNotification(title, options);
+        return;
+      }
+    } catch (error) {
+      console.error('Service Worker notification error:', error);
+    }
+  }
+
+  try {
+    const notification = new Notification(title, options);
+    notification.onclick = () => {
+      window.focus();
+      openItemDetail(item.id);
+      notification.close();
+    };
+  } catch (error) {
+    console.error('Notification error:', error);
+  }
+}
+
 function checkReminders(verbose) {
   const today = formatDate(new Date());
   const alerts = [];
@@ -2634,52 +2944,15 @@ function checkReminders(verbose) {
     // Play sound
     playReminderSound();
 
-    // Show in-app alert banner
-    const expiredItems = alerts.filter(a => a.status.level === 'expired');
-    const expiringItems = alerts.filter(a => a.status.level === 'expiring');
-
-    let title = '';
-    let body = '';
-    if (expiredItems.length > 0 && expiringItems.length > 0) {
-      title = `${expiredItems.length}件已过期，${expiringItems.length}件即将到期`;
-      body = alerts.slice(0, 5).map(a => `${a.item.name} (${a.status.label})`).join('、');
-    } else if (expiredItems.length > 0) {
-      title = `⚠️ ${expiredItems.length}件物品已过期`;
-      body = expiredItems.slice(0, 5).map(a => a.item.name).join('、');
-    } else {
-      title = `⏰ ${expiringItems.length}件物品即将到期`;
-      body = expiringItems.slice(0, 5).map(a => `${a.item.name} (${a.status.label})`).join('、');
-    }
-
-    // Browser notification
+    // 每条提醒都可点击，直接打开对应物品；系统通知按物品分别发送
+    showReminderToast(alerts);
     if ('Notification' in window && Notification.permission === 'granted') {
-      try {
-        const notif = new Notification(title, {
-          body: body,
-          icon: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%236366f1"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>'),
-          tag: 'stockpile-reminder',
-          requireInteraction: false
-        });
-        notif.onclick = function() {
-          window.focus();
-          switchScreen('home');
-          notif.close();
-        };
-      } catch (e) {
-        console.error('Notification error:', e);
-      }
+      alerts.forEach(alert => showItemNotification(alert));
     }
-
-    // In-app toast
-    toast(title + (body ? '\n' + body : ''), expiredItems.length > 0 ? 'error' : 'warning');
 
     // If on home screen, re-render to show updated banner
     if (currentScreen === 'home') {
       setTimeout(() => render(), 500);
-    }
-
-    if (verbose) {
-      toast(`检查完成：${alerts.length}件物品需要关注`, 'warning');
     }
   } else {
     if (verbose) {
@@ -2706,12 +2979,22 @@ function startReminderSystem() {
 }
 
 /* ==================== 初始化 ==================== */
+function openItemFromUrl() {
+  const url = new URL(window.location.href);
+  const itemId = url.searchParams.get('item');
+  if (!itemId) return;
+  url.searchParams.delete('item');
+  try { history.replaceState(null, '', url.href); } catch (error) { /* ignore */ }
+  openItemDetail(itemId);
+}
+
 function init() {
   // Request notification permission on first load
   requestNotificationPermission(false);
 
   // Render initial screen
   switchScreen('home');
+  openItemFromUrl();
 
   // Start reminder system
   startReminderSystem();
@@ -2733,6 +3016,11 @@ if (document.readyState === 'loading') {
 <script>
 // 注册 Service Worker（PWA 离线 + 桌面图标持久化）
 if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', function(event) {
+    if (event.data && event.data.type === 'OPEN_ITEM') {
+      openItemDetail(event.data.itemId);
+    }
+  });
   window.addEventListener('load', function() {
     navigator.serviceWorker.register('./sw.js').then(function(reg) {
       console.log('Service Worker 注册成功');

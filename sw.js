@@ -1,5 +1,5 @@
-// 囤货管家 Service Worker v11
-const CACHE_NAME = 'stockpile-tracker-v11';
+// 囤货管家 Service Worker v12
+const CACHE_NAME = 'stockpile-tracker-v12';
 const ASSETS = [
   './',
   './index.html',
@@ -52,6 +52,26 @@ self.addEventListener('fetch', (event) => {
           return caches.match('./index.html');
         }
       });
+    })
+  );
+});
+
+// 点击到期通知：聚焦已打开的 App，并定位到对应物品
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const itemId = event.notification.data && event.notification.data.itemId;
+  if (!itemId) return;
+  const targetUrl = new URL(`./?item=${encodeURIComponent(itemId)}`, self.registration.scope).href;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
+      const client = clients.find(entry => entry.url.startsWith(self.registration.scope));
+      if (client) {
+        await client.focus();
+        client.postMessage({ type: 'OPEN_ITEM', itemId });
+        return;
+      }
+      if (self.clients.openWindow) await self.clients.openWindow(targetUrl);
     })
   );
 });
